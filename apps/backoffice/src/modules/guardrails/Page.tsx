@@ -159,6 +159,7 @@ function mergeConfig(base: Config, form: GuardrailsForm): Config {
       greetingReply: form.greetingReply,
       aliases: aliasesFromText(form.aliasesText),
       matchResults: base.intents.matchResults,
+      clubs: base.intents.clubs,
       digest: {
         words: fromLines(form.digestWordsText),
         today: fromLines(form.digestTodayText),

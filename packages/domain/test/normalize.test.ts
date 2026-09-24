@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_INTENT_WORDS, expandAliases, isMatchResultQuestion, matchResultGuardQuestion, neutralizeSourceFrame, sourceFrameTopic, topicOverlap, addDays, digestWindowDays, isGreeting, sectionFromUrl, dayToEpoch, daysBetweenDays, describeDay, digestSection, futureDayOffset, isDigestRequest, isTimeSensitive, needsRewrite, normalizeQuestion } from '../src/normalize';
+import { DEFAULT_AMBIGUOUS_CLUBS, neutralizeNewsFrame, DEFAULT_INTENT_WORDS, expandAliases, matchTeams, isMatchResultQuestion, matchResultGuardQuestion, neutralizeSourceFrame, sourceFrameTopic, topicOverlap, addDays, digestWindowDays, isGreeting, sectionFromUrl, dayToEpoch, daysBetweenDays, describeDay, digestSection, futureDayOffset, isDigestRequest, isTimeSensitive, needsRewrite, normalizeQuestion } from '../src/normalize';
 import { isUlid, ulid, ulidTime } from '../src/ulid';
 import { hasMetaTalk, isAllowedUrl, startsWithNoCoverage, validateAnswerText, withoutClosingInvitation } from '../src/validators';
 import { questionHash } from '../src/node';
@@ -401,5 +401,35 @@ describe('la pregunta que mide el guardrail en un resultado', () => {
     expect(matchResultGuardQuestion('Cómo salió Peñarol esta tarde')).toBe('¿Cuál fue el resultado del último partido de Peñarol?');
     expect(matchResultGuardQuestion('cómo salió peñarol contra cerro?')).toBe('¿Cuál fue el resultado del último partido de Peñarol contra Cerro?');
     expect(matchResultGuardQuestion('¿Cómo salió el clásico?')).toBeUndefined();
+  });
+});
+
+describe('clubes que el índice confunde con una palabra común', () => {
+  it('reconoce a Nacional como club detrás de un artículo o preposición', () => {
+    expect(matchTeams('que noticia hay hoy de nacional?', DEFAULT_AMBIGUOUS_CLUBS)).toEqual(['Nacional']);
+    expect(matchTeams('¿Nacional ya tiene técnico?', DEFAULT_AMBIGUOUS_CLUBS)).toEqual(['Nacional']);
+    expect(matchTeams('¿Qué dijo el técnico del Nacional?', DEFAULT_AMBIGUOUS_CLUBS)).toEqual(['Nacional']);
+  });
+
+  it('no toma por club al partido político, al adjetivo ni al plural', () => {
+    for (const q of [
+      '¿Qué dijo el Directorio del Partido Nacional?',
+      'noticias nacionales de hoy',
+      '¿Cómo viene el presupuesto nacional?',
+      '¿Hay paro a nivel nacional?',
+    ]) expect(matchTeams(q, DEFAULT_AMBIGUOUS_CLUBS), q).toEqual([]);
+  });
+});
+
+describe('"¿qué noticias hay de X?"', () => {
+  it('se pregunta como "¿qué se sabe sobre X?", conservando el hoy', () => {
+    expect(neutralizeNewsFrame('que noticia hay hoy de nacional?')).toBe('¿Qué se sabe hoy sobre nacional?');
+    expect(neutralizeNewsFrame('¿Qué novedades hay del Nacional?')).toBe('¿Qué se sabe sobre el Nacional?');
+    expect(neutralizeNewsFrame('¿Cuáles son las últimas noticias sobre el puerto?')).toBe('¿Qué se sabe sobre el puerto?');
+  });
+
+  it('deja en paz los panoramas y las preguntas con otra forma', () => {
+    expect(neutralizeNewsFrame('¿Qué noticias hay de hoy?')).toBe('¿Qué noticias hay de hoy?');
+    expect(neutralizeNewsFrame('¿Qué pasó con el puerto?')).toBe('¿Qué pasó con el puerto?');
   });
 });

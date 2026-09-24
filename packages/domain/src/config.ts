@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CONSENT_TEXT_VERSIONS } from './consent/index';
-import { DEFAULT_ALIASES, DEFAULT_DIGEST_SECTIONS, DEFAULT_INTENT_WORDS, DEFAULT_TEAMS } from './normalize';
+import { DEFAULT_ALIASES, DEFAULT_AMBIGUOUS_CLUBS, DEFAULT_DIGEST_SECTIONS, DEFAULT_INTENT_WORDS, DEFAULT_TEAMS } from './normalize';
 
 /**
  * Plantillas de las tarjetas de portada, con `{titulo}` en el lugar del título. Se rotan para que
@@ -228,6 +228,17 @@ export const ConfigSchema = z.object({
           questionHint: z
             .string()
             .default('pregunta por el resultado del último partido jugado, no por la alineación; no mezcles goles ni datos de otros partidos'),
+        })
+        .default({}),
+      /**
+       * Clubes que el índice confunde con una palabra común ("nacional"): si la pregunta los
+       * nombra, `{club}` se reemplaza en las dos plantillas y se suman a la búsqueda y al modelo.
+       */
+      clubs: z
+        .object({
+          names: z.array(z.string()).default([...DEFAULT_AMBIGUOUS_CLUBS]),
+          retrievalContext: z.string().default('club {club} de fútbol'),
+          questionContext: z.string().default('{club} es el club de fútbol uruguayo'),
         })
         .default({}),
       /** Apodos del habla uruguaya ("el manya") y el nombre que usan las notas ("Peñarol"). */

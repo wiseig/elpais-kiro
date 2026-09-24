@@ -416,6 +416,22 @@ describe('repreguntas y apodos', () => {
     expect(text && text.type === 'text' ? text.text : '').toBe('Lo que sigue sale de lo publicado el viernes 4 de setiembre. Peñarol le ganó 1 a 0 a Cerro.');
   });
 
+  it('"noticias de Nacional" busca al club, no las noticias nacionales', async () => {
+    const { deps, retriever, models } = buildDeps();
+    await consented(deps);
+    await askQuestion(deps, inbound('que noticia hay hoy de nacional?'));
+    expect(retriever.calls.at(-1)?.query).toBe('que noticia hay hoy de nacional? club Nacional de fútbol');
+    const canonical = models.calls.find((call) => call.system.startsWith('Actuás como editor de El País (Uruguay). Respondés'));
+    expect(canonical?.userText).toContain('¿Qué se sabe hoy sobre nacional? (Nacional es el club de fútbol uruguayo)');
+  });
+
+  it('el Partido Nacional sigue siendo el partido', async () => {
+    const { deps, retriever } = buildDeps();
+    await consented(deps);
+    await askQuestion(deps, inbound('¿Qué dijo el Directorio del Partido Nacional?'));
+    expect(retriever.calls.at(-1)?.query).not.toContain('fútbol');
+  });
+
   it('"el manya" se busca como Peñarol, y en el log queda lo que escribió el lector', async () => {
     const { deps, retriever, store } = buildDeps();
     await consented(deps);

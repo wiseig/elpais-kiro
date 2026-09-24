@@ -33,6 +33,7 @@ import {
   isGreeting,
   isMatchResultQuestion,
   matchResultGuardQuestion,
+  matchTeams,
   isTimeSensitive,
   montevideoDay,
   needsRewrite,
@@ -40,6 +41,7 @@ import {
   sectionFromUrl,
   ulid,
   wordListRegex,
+  neutralizeNewsFrame,
   neutralizeSourceFrame,
   sourceFrameTopic,
   startsWithNoCoverage,
@@ -884,11 +886,19 @@ export async function askQuestion(deps: EngineDeps, inbound: InboundMessage): Pr
   // traían las elecciones del club y contestaban con la alineación de la previa. Ver isMatchResultQuestion.
   const results = config.intents.matchResults;
   const matchResult = !wantsDigest && (isMatchResultQuestion(asked, results.teams) || isMatchResultQuestion(rewrite.question, results.teams));
-  const baseStandalone = wantsDigest ? cleanQuestion(asked) : neutralizeSourceFrame(asExplicitQuestion(rewrite.question, intents));
+  // "Nacional" es un club, no las noticias nacionales: el índice traía el streaming del diario
+  // (24/9/2026). Se aclara en la búsqueda y ante el modelo. Ver DEFAULT_AMBIGUOUS_CLUBS.
+  const clubsConfig = config.intents.clubs;
+  const clubs = wantsDigest ? [] : matchTeams(asked, clubsConfig.names).length ? matchTeams(asked, clubsConfig.names) : matchTeams(rewrite.question, clubsConfig.names);
+  const fill = (template: string) => clubs.map((club) => template.replace(/\{club\}/g, club)).filter((text) => text.trim()).join('; ');
+  const clubQuestion = clubs.length && clubsConfig.questionContext.trim() ? ` (${fill(clubsConfig.questionContext)})` : '';
+  const clubRetrieval = clubs.length && clubsConfig.retrievalContext.trim() ? ` ${fill(clubsConfig.retrievalContext)}` : '';
+  if (clubs.length) deps.log.info('intent.club', { clubs });
+  const baseStandalone = wantsDigest ? cleanQuestion(asked) : `${neutralizeNewsFrame(neutralizeSourceFrame(asExplicitQuestion(rewrite.question, intents)))}${clubQuestion}`;
   const standalone = matchResult && results.questionHint.trim() ? `${baseStandalone} (${results.questionHint.trim()})` : baseStandalone;
   // Al índice va el tema pelado, nunca envuelto ni con el diario adentro: "El País" pesa más que
   // el tema y arrastra las notas que hablan del diario. Ver CanonicalInput.retrievalQuery.
-  const baseRetrieval = sourceFrameTopic(rewrite.question) ?? cleanQuestion(rewrite.question);
+  const baseRetrieval = `${sourceFrameTopic(rewrite.question) ?? cleanQuestion(rewrite.question)}${clubRetrieval}`;
   const retrievalQuery = matchResult && results.retrievalHint.trim() ? `${baseRetrieval} ${results.retrievalHint.trim()}` : baseRetrieval;
   if (matchResult) deps.log.info('intent.match_result', { question: masked.slice(0, 120) });
 

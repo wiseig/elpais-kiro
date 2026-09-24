@@ -48,6 +48,29 @@ export function neutralizeSourceFrame(text: string): string {
   return parts ? `¿Qué se sabe sobre ${parts.topic}?` : text;
 }
 
+/**
+ * "¿Qué noticias hay de X?", "qué novedades hay del bolso": el mismo problema que el diario de
+ * sujeto. El filtro de relevancia espera una lista de titulares y no una noticia: medido el
+ * 24/9/2026 con la misma respuesta sobre Nacional, "¿Qué noticias hay de Nacional?" dio 0,03,
+ * "¿Qué novedades hay de Nacional?" 0,06 y "¿Qué se sabe hoy sobre Nacional?" 0,76. El "hoy" se
+ * conserva: es lo que avisa que la pregunta espera lo del día.
+ */
+const NEWS_FRAME =
+  /^\s*¿?\s*(?:qu[eé]|cu[aá]les)\s+(?:son\s+las\s+)?(?:[uú]ltimas\s+)?(?:noticias?|novedades)\s+(?:hay\s+)?(?:(hoy|ayer)\s+)?(de|del|sobre|acerca\s+de|con)\s+(.+?)\s*\??\s*$/i;
+
+/** Lo que no es un tema: "¿qué noticias hay de hoy?" es un panorama y lo resuelve otro camino. */
+const NEWS_FRAME_NOT_TOPIC = new Set(['hoy', 'ayer', 'anoche', 'la semana', 'esta semana', 'el dia', 'la manana', 'la tarde', 'ultimo momento', 'ultima hora']);
+
+export function neutralizeNewsFrame(text: string): string {
+  const match = NEWS_FRAME.exec(text.normalize('NFC'));
+  if (!match) return text;
+  const when = (match[1] ?? '').toLowerCase();
+  const prep = (match[2] ?? '').toLowerCase().replace(/\s+/g, ' ');
+  const raw = (match[3] ?? '').trim().replace(/[.,;:]+$/, '');
+  if (!raw || NEWS_FRAME_NOT_TOPIC.has(foldAccents(raw))) return text;
+  return `¿Qué se sabe${when ? ` ${when}` : ''} sobre ${prep === 'del' ? `el ${raw}` : raw}?`;
+}
+
 /** Recorta y colapsa espacios sin cambiar el contenido. */
 export function cleanQuestion(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -263,6 +286,17 @@ export function matchResultGuardQuestion(text: string, teams: readonly string[] 
   if (!named.length) return undefined;
   return `¿Cuál fue el resultado del último partido de ${named.slice(0, 2).join(' contra ')}?`;
 }
+
+/**
+ * Clubes cuyo nombre también es una palabra común. "¿Qué noticia hay hoy de Nacional?" trajo el
+ * streaming "En Clave País" (24/9/2026): para el índice, "nacional" es un adjetivo. Van los que
+ * no tienen otra lectura probable detrás de un artículo o preposición: "cerro" (el barrio),
+ * "juventud", "progreso" y "defensor" quedan afuera, y "el Partido Nacional" no cuenta porque
+ * "partido" no abre un nombre de club (ver matchTeams).
+ */
+export const DEFAULT_AMBIGUOUS_CLUBS: string[] = [
+  'nacional', 'liverpool', 'racing', 'fenix', 'danubio', 'wanderers', 'rentistas', 'cerrito', 'albion', 'torque', 'boston river',
+];
 
 /** Un apodo del habla uruguaya y el nombre con que lo escribe el diario. */
 export interface Alias {
