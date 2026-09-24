@@ -1,10 +1,11 @@
-import type { Config, ModelCall, RetrievedChunk, SourceItem, TokenUsage } from '@pelp/domain';
+import type { Config, ModelCall, OutdatedNotice, RetrievedChunk, SourceItem, TokenUsage } from '@pelp/domain';
 import {
   NO_COVERAGE_MESSAGE,
   UNVERIFIED_MESSAGE,
   addDays,
   daysBetweenDays,
   describeDay,
+  foldAccents,
   futureDayOffset,
   isTimeSensitive,
   sanitizeSources,
@@ -50,6 +51,16 @@ export interface CanonicalInput {
   abortSignal?: AbortSignal;
   /** Pedido de panorama: fragmentos del día ya elegidos, en vez de búsqueda semántica. */
   digest?: { chunks: RetrievedChunk[]; notice: string };
+  /**
+   * Los fragmentos van del más nuevo al más viejo. Para "¿Cómo salió Peñarol?": con la crónica
+   * del 20/9 y la del 14/9 a la vista, Nova Pro contaba el partido viejo (24/9/2026).
+   */
+  newestFirst?: boolean;
+  /**
+   * La pregunta contra la que el guardrail mide relevancia, si difiere de la que ve el modelo: la
+   * aclaración "(pregunta por el resultado…)" es para el modelo, no parte de lo que se preguntó.
+   */
+  guardQuestion?: string;
 }
 
 export interface CanonicalOutcome {
@@ -156,6 +167,73 @@ export function staleDateNotice(question: string, chunks: RetrievedChunk[], toda
   return `Hoy es ${describeDay(today)}. La pregunta pide información actual y la nota más reciente sobre el tema es del ${describeDay(newest)} (${dias}). No hay nada publicado después de esa fecha.`;
 }
 
+function newestDay(chunks: readonly { date?: string }[]): string | undefined {
+  const dates = chunks.map((chunk) => chunk.date).filter((date): date is string => Boolean(date));
+  return dates.length ? dates.reduce((a, b) => (a > b ? a : b)) : undefined;
+}
+
+function oldestDay(chunks: readonly { date?: string }[]): string | undefined {
+  const dates = chunks.map((chunk) => chunk.date).filter((date): date is string => Boolean(date));
+  return dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : undefined;
+}
+
+/** "el lunes 14 de setiembre" o "entre el sábado 19 y el domingo 20 de setiembre". */
+function whenPublished(items: readonly { date?: string }[]): string | undefined {
+  const newest = newestDay(items);
+  const oldest = oldestDay(items);
+  if (!newest || !oldest) return undefined;
+  return oldest === newest ? `el ${describeDay(newest)}` : `entre el ${describeDay(oldest)} y el ${describeDay(newest)}`;
+}
+
+/** Ordena del más nuevo al más viejo y renumera: el índice es el que el modelo cita. */
+export function byNewest(chunks: RetrievedChunk[]): RetrievedChunk[] {
+  return [...chunks]
+    .sort((a, b) => b.date.localeCompare(a.date) || (a.index ?? 0) - (b.index ?? 0))
+    .map((chunk, position) => ({ ...chunk, index: position + 1 }));
+}
+
+/**
+ * Primera oración para una pregunta anclada al presente cuando lo citado es de otro día. El
+ * prompt ya pide decirlo de entrada (regla 8), pero Nova Pro a veces cuenta el hecho sin la
+ * fecha: el 19/9/2026 "¿Cómo salió Peñarol esta tarde?" se contestó con el partido del 13 como
+ * si fuera de esa tarde, y el filtro de relevancia lo bajó a 0,01 con el sustento en 0,99. El
+ * filtro tenía razón, faltaba decir de cuándo era; eso es un hecho del índice, no del modelo.
+ *
+ * Dice de cuándo son las notas citadas, no que sean lo último publicado: el 24/9/2026 la frase
+ * decía "lo más reciente es del 14" con notas del 20 en el índice, porque el modelo había
+ * elegido la vieja. Eso el motor no lo sabe; la fecha de lo citado sí.
+ */
+export function staleLead(question: string, chunks: RetrievedChunk[], today: string): string | undefined {
+  if (futureDayOffset(question) !== undefined || !isTimeSensitive(question)) return undefined;
+  const newest = newestDay(chunks);
+  if (!newest) return undefined;
+  if (daysBetweenDays(today, newest) <= STALE_DAYS) return undefined;
+  // Sin "hace N días": la respuesta queda en caché y a medianoche la cuenta pasaría a ser falsa.
+  return `Lo que sigue sale de lo publicado ${whenPublished(chunks)}.`;
+}
+
+/**
+ * El aviso de "puede estar desactualizada" arriba de las fuentes. Se calcula al servir, no al
+ * generar: la canónica queda una hora en caché y la edad de las notas cambia con el día.
+ */
+export function outdatedNotice(timeSensitive: boolean, sources: readonly SourceItem[], hadCoverage: boolean, today: string): OutdatedNotice | undefined {
+  if (!timeSensitive || !sources.length) return undefined;
+  const newest = newestDay(sources);
+  if (!newest) return undefined;
+  if (daysBetweenDays(today, newest) > STALE_DAYS) return { newest, detail: `${sources.length === 1 ? 'Publicada' : 'Publicadas'} ${whenPublished(sources)}.` };
+  if (!hadCoverage) return { newest, detail: 'Todavía no hay una nota que conteste la pregunta.' };
+  return undefined;
+}
+
+/** ¿La respuesta ya dice el día de la nota ("17 de setiembre", "17/9")? Entonces no hace falta la frase. */
+export function mentionsDay(answer: string, day: string): boolean {
+  const [, month, date] = day.split('-').map(Number);
+  if (!month || !date) return false;
+  const text = foldAccents(answer).replace(/septiembre/g, 'setiembre');
+  const spelled = foldAccents(describeDay(day)).split(' ').slice(1).join(' ');
+  return text.includes(spelled) || new RegExp(`(?<!\\d)${date}/0?${month}(?!\\d)`).test(text);
+}
+
 /**
  * Canónica (6.1, 6.2, 6.3): recuperación con filtro de recencia, generación JSON,
  * validadores de formato, grounding contextual y un reintento estricto.
@@ -176,7 +254,8 @@ export async function generateCanonical(deps: CanonicalDeps, input: CanonicalInp
         now: input.now,
         abortSignal: input.abortSignal,
       });
-  const chunks = deps.enrichChunks ? await deps.enrichChunks(retrieval.chunks) : retrieval.chunks;
+  const enriched = deps.enrichChunks ? await deps.enrichChunks(retrieval.chunks) : retrieval.chunks;
+  const chunks = input.newestFirst ? byNewest(enriched) : enriched;
   if (!chunks.length) {
     deps.log.info('retrieval.empty', { widened: retrieval.widened });
     return noCoverageOutcome([], config, { widened: retrieval.widened });
@@ -251,9 +330,32 @@ export async function generateCanonical(deps: CanonicalDeps, input: CanonicalInp
 
   let grounding = await deps.guard.checkGrounding(
     guardrail,
-    { question: input.question, answer: withoutClosingInvitation(draft.answer), sources: groundingSources() },
+    { question: input.guardQuestion ?? input.question, answer: withoutClosingInvitation(draft.answer), sources: groundingSources() },
     input.abortSignal,
   );
+  // Solo la relevancia en contra, con el sustento bien y la pregunta pidiendo algo de hoy sobre
+  // notas viejas: se le pone la fecha adelante y se vuelve a medir. Ver staleLead.
+  // La fecha sale de las notas que la respuesta cita, no de todo lo recuperado: el 24/9/2026 la
+  // frase dijo "del lunes 21" con la nota citada del 19, por un fragmento que nadie usó.
+  const cited = (used: number[]) => (used.length ? chunks.filter((chunk) => chunk.index !== undefined && used.includes(chunk.index)) : chunks);
+  const leadFor = (used: number[]) => (input.digest ? undefined : staleLead(input.question, cited(used), input.today));
+  const lead = leadFor(draft.usedChunks);
+  if (lead && grounding.relevanceBlocked && !grounding.groundingBlocked && !grounding.blockedByContent && !draft.answer.includes(lead)) {
+    const dated = `${lead} ${draft.answer}`;
+    if (!validateAnswerText(dated, validation).length) {
+      const recheck = await deps.guard.checkGrounding(
+        guardrail,
+        { question: input.guardQuestion ?? input.question, answer: withoutClosingInvitation(dated), sources: groundingSources() },
+        input.abortSignal,
+      );
+      deps.log.info('canonical.stale_lead', { passed: !blocked(recheck), grounding: recheck.grounding, relevance: recheck.relevance });
+      if (!blocked(recheck)) {
+        draft = { ...draft, answer: dated };
+        grounding = recheck;
+      }
+    }
+  }
+
   let groundingFailed = false;
   if (blocked(grounding)) {
     groundingFailed = true;
@@ -278,7 +380,7 @@ export async function generateCanonical(deps: CanonicalDeps, input: CanonicalInp
     }
     grounding = await deps.guard.checkGrounding(
       guardrail,
-      { question: input.question, answer: withoutClosingInvitation(strict.answer), sources: groundingSources() },
+      { question: input.guardQuestion ?? input.question, answer: withoutClosingInvitation(strict.answer), sources: groundingSources() },
       input.abortSignal,
     );
     if (blocked(grounding)) {
@@ -296,6 +398,14 @@ export async function generateCanonical(deps: CanonicalDeps, input: CanonicalInp
       });
     }
     draft = strict;
+  }
+
+  // La regla 8 pide decir de entrada de cuándo es lo publicado y el modelo a veces no lo hace:
+  // "El dólar cerró en $ 40,23", con la nota del 17, el 19/9/2026. La fecha sale del índice, así
+  // que se agrega acá, fuera de la medición del guardrail, que juzga lo que escribió el modelo.
+  const finalLead = leadFor(draft.usedChunks);
+  if (finalLead && !draft.answer.startsWith(finalLead) && !mentionsDay(draft.answer, newestDay(cited(draft.usedChunks)) ?? '')) {
+    draft = { ...draft, answer: `${finalLead} ${draft.answer}` };
   }
 
   const sources = sanitizeSources(sourcesFromChunks(chunks, draft.usedChunks), config.guardrails.allowedUrlHosts).slice(0, config.answering.maxSources);

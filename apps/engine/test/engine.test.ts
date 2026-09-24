@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { CorpusIndexRecord, InboundMessage, IncidentRecord, QuestionLogRecord } from '@pelp/domain';
-import { DEFAULT_INTENT_WORDS, NO_COVERAGE_MESSAGE, TENANT_ID, UNVERIFIED_MESSAGE } from '@pelp/domain';
+import { DEFAULT_INTENT_WORDS, LATEST_ONLY_MESSAGE, NO_COVERAGE_MESSAGE, TENANT_ID, UNVERIFIED_MESSAGE } from '@pelp/domain';
 import { hashChannelIdentity } from '@pelp/domain/node';
 import { askQuestion, asExplicitQuestion, digestBody, matchDeniedTopic, pickForDigest } from '../src/core/engine';
 import { channelEnabled, resetChannelCache } from '../src/handler';
 import { normalizeAdaptation } from '../src/core/personalization';
 import { recordDecision, resolveReader } from '../src/core/readers';
+import { storable } from '../src/core/db';
+import { outdatedNotice } from '../src/core/canonical';
 import { resetBudgetCache } from '../src/core/budget';
 import { resetSuggestionsCache, suggestions } from '../src/core/suggestions';
 import { SECRET, buildDeps, chunk, fakeGuard, fakeModels, fakeRetriever, testConfig } from './fakes';
@@ -331,6 +333,100 @@ describe('fuentes con foto y bajada del índice del corpus', () => {
   });
 });
 
+describe('repreguntas y apodos', () => {
+  it('el clasificador juzga la repregunta ya reescrita, con el contexto del turno anterior', async () => {
+    const classified: string[] = [];
+    const models = fakeModels({
+      rewriteJson: () => JSON.stringify({ question: '¿Qué repercusión tuvo la discusión entre el ministro Oddone y el periodista Leo Sarro?' }),
+      // Suelta, "esa noticia" no es de nada: un clasificador sin contexto la da por fuera de tema.
+      offTopicJson: () => JSON.stringify({ offTopic: classified.at(-1)?.includes('esa noticia') ?? false, confidence: 0.95, deniedTopic: null }),
+    });
+    const converse = models.converse.bind(models);
+    models.converse = async (options) => {
+      if (options.system.startsWith('Clasificás preguntas')) classified.push(options.userText);
+      return converse(options);
+    };
+    const { deps, store } = buildDeps({ models });
+    await consented(deps);
+    const first = await askQuestion(deps, inbound('Contame sobre la discusión entre el ministro Oddone y el periodista'));
+    const second = await askQuestion(deps, inbound('Qué repercusión tuvo esa noticia', first.answer.conversationId));
+    expect(second.notice).toBeUndefined();
+    const classifierCalls = models.calls.filter((call) => call.system.startsWith('Clasificás preguntas'));
+    expect(classifierCalls.at(-1)?.userText).toContain('Oddone');
+    const logs = await store.listQuestionLogs('2026-09-11');
+    expect(logs.find((log) => log.questionMasked === 'Qué repercusión tuvo esa noticia')?.turn).toBe(2);
+  });
+
+  it('un bloqueo en medio de la conversación queda en esa conversación y en su turno', async () => {
+    let second = false;
+    const models = fakeModels({
+      offTopicJson: () => JSON.stringify({ offTopic: second, confidence: 0.95, deniedTopic: null }),
+      rewriteJson: () => JSON.stringify({ question: 'Dame una receta de torta' }),
+    });
+    const { deps, store } = buildDeps({ models });
+    await consented(deps);
+    const first = await askQuestion(deps, inbound('¿Qué pasó con los trabajadores del Frigorífico Tacuarembó en setiembre?'));
+    second = true;
+    const blocked = await askQuestion(deps, inbound('Dame una receta de torta', first.answer.conversationId));
+    expect(blocked.notice).toBe('off_topic');
+    expect(blocked.answer.conversationId).toBe(first.answer.conversationId);
+    const log = (await store.listQuestionLogs('2026-09-11')).find((item) => item.blocked === 'off_topic');
+    expect(log?.convId).toBe(first.answer.conversationId);
+    expect(log?.turn).toBe(1);
+  });
+
+  it('"¿Cómo salió Peñarol?" busca el resultado del partido y se lo aclara al modelo', async () => {
+    const { deps, retriever, models, guard } = buildDeps();
+    await consented(deps);
+    await askQuestion(deps, inbound('1. Cómo salió Peñarol?'));
+    expect(retriever.calls.at(-1)?.query).toBe('1. Cómo salió Peñarol? resultado del partido');
+    const canonical = models.calls.find((call) => call.system.startsWith('Actuás como editor de El País (Uruguay). Respondés'));
+    expect(canonical?.userText).toContain('pregunta por el resultado del último partido jugado, no por la alineación');
+    // El guardrail mide la relevancia contra la pregunta dicha sin ambigüedad, sin la aclaración.
+    expect(guard.groundingCalls).toHaveLength(1);
+    expect(guard.groundingCalls[0]?.question).toBe('¿Cuál fue el resultado del último partido de Peñarol?');
+  });
+
+  it('en una pregunta por un resultado, el partido más nuevo es el primer fragmento que ve el modelo', async () => {
+    const retriever = fakeRetriever([
+      chunk({ date: '2026-09-04', articleId: 'viejo', title: 'Peñarol le ganó a Albion' }),
+      chunk({ date: '2026-09-10', articleId: 'nuevo', url: 'https://www.elpais.com.uy/ovacion/nuevo', title: 'Peñarol le ganó a Cerro' }),
+    ]);
+    const { deps, models } = buildDeps({ retriever });
+    await consented(deps);
+    await askQuestion(deps, inbound('¿Cómo salió Peñarol?'));
+    const canonical = models.calls.find((call) => call.system.startsWith('Actuás como editor de El País (Uruguay). Respondés'));
+    expect(canonical?.userText.indexOf('Peñarol le ganó a Cerro')).toBeLessThan(canonical?.userText.indexOf('Peñarol le ganó a Albion') ?? -1);
+    expect(canonical?.userText).toMatch(/<FRAGMENTO n="1" titulo="Peñarol le ganó a Cerro"/);
+  });
+
+  it('la fecha de la frase sale de la nota citada, no de un fragmento que nadie usó', async () => {
+    const models = fakeModels({
+      // Los fragmentos llegan del más nuevo al más viejo: el 2 es la nota del 4.
+      canonicalJson: () => JSON.stringify({ answer: 'Peñarol le ganó 1 a 0 a Cerro.', usedChunks: [2], hadCoverage: true }),
+    });
+    const retriever = fakeRetriever([
+      chunk({ date: '2026-09-04', articleId: 'a1', title: 'Peñarol le ganó a Cerro' }),
+      chunk({ date: '2026-09-08', articleId: 'a2', url: 'https://www.elpais.com.uy/ovacion/otra', title: 'Otra nota de Peñarol' }),
+    ]);
+    const { deps } = buildDeps({ models, retriever });
+    await consented(deps);
+    const result = await askQuestion(deps, inbound('¿Cómo salió Peñarol contra Cerro?'));
+    const text = result.answer.blocks[0];
+    expect(text && text.type === 'text' ? text.text : '').toBe('Lo que sigue sale de lo publicado el viernes 4 de setiembre. Peñarol le ganó 1 a 0 a Cerro.');
+  });
+
+  it('"el manya" se busca como Peñarol, y en el log queda lo que escribió el lector', async () => {
+    const { deps, retriever, store } = buildDeps();
+    await consented(deps);
+    await askQuestion(deps, inbound('Cuanto salió el manya?'));
+    expect(retriever.calls.at(-1)?.query).toContain('Peñarol');
+    expect(retriever.calls.at(-1)?.query).not.toContain('manya');
+    const logs = await store.listQuestionLogs('2026-09-11');
+    expect(logs[0]?.questionMasked).toBe('Cuanto salió el manya?');
+  });
+});
+
 describe('preguntas del día con notas viejas', () => {
   // El test corre el 2026-09-11 y el fragmento es del 2026-09-04: nueve días de desfase.
   it('avisa al modelo del desfase y le prohíbe hablar en presente', async () => {
@@ -341,6 +437,73 @@ describe('preguntas del día con notas viejas', () => {
     expect(canonical?.userText).toContain('<AVISO_DE_FECHA>');
     expect(canonical?.userText).toContain('2026-09-04');
     expect(canonical?.system).toContain('<AVISO_DE_FECHA>');
+  });
+
+  it('con solo la relevancia en contra, pone la fecha adelante y vuelve a medir', async () => {
+    const groundingCalls: string[] = [];
+    const guard = {
+      ...fakeGuard(),
+      async checkGrounding(_ref: unknown, input: { answer: string }) {
+        groundingCalls.push(input.answer);
+        // El filtro de relevancia tiene razón mientras la respuesta no diga de cuándo es el partido.
+        const dated = input.answer.startsWith('Lo que sigue sale de lo publicado');
+        return { passed: dated, grounding: 0.99, relevance: dated ? 0.8 : 0.01, groundingBlocked: false, relevanceBlocked: !dated, blockedByContent: false };
+      },
+    };
+    const { deps, models } = buildDeps({ guard: guard as unknown as ReturnType<typeof fakeGuard> });
+    await consented(deps);
+    const result = await askQuestion(deps, inbound('¿Cómo salió Peñarol esta tarde?'));
+    const text = result.answer.blocks[0];
+    expect(text && text.type === 'text' ? text.text : '').toMatch(/^Lo que sigue sale de lo publicado el viernes 4 de setiembre\. /);
+    expect(groundingCalls).toHaveLength(2);
+    // Sin reintento estricto: la respuesta estaba bien, solo le faltaba la fecha.
+    expect(models.calls.filter((call) => call.system.startsWith('Actuás como editor de El País (Uruguay). Respondés'))).toHaveLength(1);
+  });
+
+  it('si el modelo no dice de cuándo es el dato, la fecha va adelante y las fuentes avisan', async () => {
+    const models = fakeModels({
+      canonicalJson: () => JSON.stringify({ answer: 'El dólar cerró en $ 40,23.', usedChunks: [1], hadCoverage: true }),
+    });
+    const { deps } = buildDeps({ models });
+    await consented(deps);
+    const result = await askQuestion(deps, inbound('¿Cómo cerró el dólar?'));
+    const text = result.answer.blocks[0];
+    expect(text && text.type === 'text' ? text.text : '').toBe('Lo que sigue sale de lo publicado el viernes 4 de setiembre. El dólar cerró en $ 40,23.');
+    const sources = result.answer.blocks.find((block) => block.type === 'sources');
+    expect(sources?.type === 'sources' ? sources.outdated : undefined).toEqual({ newest: '2026-09-04', detail: 'Publicada el viernes 4 de setiembre.' });
+  });
+
+  it('sin nota que conteste lo de hoy, dice que es lo último publicado en vez de "no publicó"', async () => {
+    const models = fakeModels({
+      canonicalJson: () => JSON.stringify({ answer: 'El País no publicó sobre esto en los últimos días.', usedChunks: [1], hadCoverage: false }),
+    });
+    const retriever = fakeRetriever([chunk({ date: '2026-09-11', title: 'Cerro vs. Peñarol por el Torneo Clausura: hora y dónde ver' })]);
+    const { deps } = buildDeps({ models, retriever });
+    await consented(deps);
+    const result = await askQuestion(deps, inbound('¿Cómo salió Peñarol contra Cerro?'));
+    const text = result.answer.blocks[0];
+    expect(text && text.type === 'text' ? text.text : '').toBe(LATEST_ONLY_MESSAGE);
+    expect(result.answer.hadCoverage).toBe(false);
+    const sources = result.answer.blocks.find((block) => block.type === 'sources');
+    expect(sources?.type === 'sources' ? sources.outdated?.detail : undefined).toBe('Todavía no hay una nota que conteste la pregunta.');
+  });
+
+  it('una pregunta que no depende del día no lleva aviso de desactualizada', async () => {
+    const { deps } = buildDeps();
+    await consented(deps);
+    const result = await askQuestion(deps, inbound('¿Qué pasó con los trabajadores del Frigorífico Tacuarembó?'));
+    const sources = result.answer.blocks.find((block) => block.type === 'sources');
+    expect(sources?.type === 'sources' ? sources.outdated : 'sin fuentes').toBeUndefined();
+  });
+
+  it('sin desfase de fecha, un rechazo por relevancia sigue el camino de siempre', async () => {
+    const guard = fakeGuard({ grounding: () => ({ passed: false, grounding: 0.99, relevance: 0.01, groundingBlocked: false, relevanceBlocked: true, blockedByContent: false }) });
+    const { deps } = buildDeps({ guard });
+    await consented(deps);
+    const result = await askQuestion(deps, inbound('¿Qué pasó con los trabajadores del Frigorífico Tacuarembó en setiembre?'));
+    const text = result.answer.blocks[0];
+    expect(text && text.type === 'text' ? text.text : '').toBe(UNVERIFIED_MESSAGE);
+    expect(guard.groundingCalls.every((call) => !call.answer.startsWith('Lo que sigue'))).toBe(true);
   });
 
   it('no avisa nada cuando la pregunta no depende del día', async () => {
@@ -981,5 +1144,29 @@ describe('digestBody', () => {
 
   it('devuelve vacío cuando la nota no tiene cuerpo', () => {
     expect(digestBody('# Solo título\n\n- Fecha: 2026-09-14\n')).toBe('');
+  });
+});
+
+describe('guardado en DynamoDB', () => {
+  it('pasa a cero los números que DynamoDB no puede guardar, sin tocar el resto', () => {
+    // El 24/9/2026 el guardrail devolvió una relevancia de 5e-324 y el log de la pregunta no se guardó.
+    expect(storable({ relevanceScore: 5e-324, groundingScore: 0.99, nested: [{ x: -1e-200 }, 'texto'], at: 'x', zero: 0 })).toEqual({
+      relevanceScore: 0,
+      groundingScore: 0.99,
+      nested: [{ x: 0 }, 'texto'],
+      at: 'x',
+      zero: 0,
+    });
+  });
+});
+
+describe('aviso de desactualizada', () => {
+  it('dice de cuándo son las notas citadas, sin afirmar que sean lo último publicado', () => {
+    const source = (date: string) => ({ title: 't', url: `https://www.elpais.com.uy/${date}`, date, section: 'ovacion' });
+    expect(outdatedNotice(true, [source('2026-09-19'), source('2026-09-20')], true, '2026-09-24')?.detail).toBe(
+      'Publicadas entre el sábado 19 de setiembre y el domingo 20 de setiembre.',
+    );
+    expect(outdatedNotice(true, [source('2026-09-23')], true, '2026-09-24')).toBeUndefined();
+    expect(outdatedNotice(false, [source('2026-09-10')], true, '2026-09-24')).toBeUndefined();
   });
 });

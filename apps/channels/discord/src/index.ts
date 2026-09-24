@@ -161,8 +161,11 @@ export class DiscordAdapter implements ChannelAdapter<APIGatewayProxyEvent> {
     const text = answer.blocks.find((block) => block.type === 'text');
     return [{
       kind: 'embed',
-      title: answer.hadCoverage ? 'Preguntale a El País' : 'Sin cobertura',
-      description: (text?.type === 'text' ? text.text : answerToMarkdown(answer)).slice(0, 4000),
+      title: answer.hadCoverage || (sources?.type === 'sources' && sources.outdated) ? 'Preguntale a El País' : 'Sin cobertura',
+      description: [
+        text?.type === 'text' ? text.text : answerToMarkdown(answer),
+        ...(sources?.type === 'sources' && sources.outdated ? [`⚠️ Puede estar desactualizada. ${sources.outdated.detail}`] : []),
+      ].join('\n\n').slice(0, 4000),
       fields: sources?.type === 'sources' ? sources.items.slice(0, 5).map((source) => ({ name: source.title.slice(0, 250), value: `${sectionLabel(source.section)} · ${source.date} · ${source.url}`.slice(0, 1024) })) : [],
     }];
   }

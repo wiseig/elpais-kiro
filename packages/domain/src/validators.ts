@@ -122,6 +122,13 @@ export function withoutClosingInvitation(answer: string): string {
 export const NO_COVERAGE_MESSAGE = 'El País no publicó sobre esto en los últimos días.';
 
 /**
+ * Pregunta por algo de hoy, sin nota que lo conteste pero con notas del tema: decir "no publicó"
+ * y mostrarlas abajo se contradecía (19/9/2026, "¿Cómo salió Peñarol contra Cerro?" traía la
+ * previa del partido).
+ */
+export const LATEST_ONLY_MESSAGE = 'Todavía no encontré nada publicado que conteste eso. Esto es lo último que publicó El País sobre el tema.';
+
+/**
  * Hay cobertura, pero el verificador de sustento no dejó pasar el resumen. Decir "no publicó"
  * era mentira: el lector veía la nota exacta listada como fuente debajo del aviso (14/9/2026).
  */

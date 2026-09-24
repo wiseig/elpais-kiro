@@ -79,7 +79,10 @@ export function AnswerCard({ answer, api, busy, onSuggestion, onConsentRequired 
   // Un saludo no es una respuesta sobre la actualidad: no lleva badge, ni el destaque de las
   // sugerencias, ni "¿Te sirvió?". No le fallamos a nadie, solo saludamos.
   const isGreeting = answer.kind === 'greeting';
-  const showNoCoverageBadge = !hadCoverage && !showNoCoverageBanner && !onlyNoticeCode && !isGreeting;
+  // Con el aviso de desactualizada arriba de las notas, "Sin cobertura" las contradice: son lo
+  // último publicado sobre el tema, no un fallo.
+  const outdated = blocks.find((block): block is Extract<AnswerBlock, { type: 'sources' }> => block.type === 'sources')?.outdated;
+  const showNoCoverageBadge = !hadCoverage && !showNoCoverageBanner && !onlyNoticeCode && !isGreeting && !outdated;
 
   function trackSource(url: string) {
     api.postEvent({ type: 'SourceClicked', answerId: answer.answerId, url }).catch(() => undefined);
@@ -137,7 +140,13 @@ export function AnswerCard({ answer, api, busy, onSuggestion, onConsentRequired 
         if (block.items.length === 0) return null;
         return (
           <section className="sources" key={index} aria-label="Fuentes">
-            <h3 className="sources-title">Fuentes</h3>
+            <h3 className="sources-title">{block.outdated ? 'Lo último publicado' : hadCoverage ? 'Fuentes' : 'Notas relacionadas'}</h3>
+            {block.outdated ? (
+              <p className="sources-outdated" role="note">
+                <span className="badge badge--warn">Puede estar desactualizada</span>
+                <span>{block.outdated.detail}</span>
+              </p>
+            ) : null}
             <ul className="sources-strip">
               {block.items.map((item, i) => (
                 <SourcePreviewCard key={`${item.url}-${i}`} item={item} api={api} onOpen={trackSource} />

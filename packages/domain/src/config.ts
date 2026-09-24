@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CONSENT_TEXT_VERSIONS } from './consent/index';
-import { DEFAULT_DIGEST_SECTIONS, DEFAULT_INTENT_WORDS } from './normalize';
+import { DEFAULT_ALIASES, DEFAULT_DIGEST_SECTIONS, DEFAULT_INTENT_WORDS, DEFAULT_TEAMS } from './normalize';
 
 /**
  * Plantillas de las tarjetas de portada, con `{titulo}` en el lugar del título. Se rotan para que
@@ -213,6 +213,27 @@ export const ConfigSchema = z.object({
       topicMaxWords: z.number().int().min(1).max(20).default(DEFAULT_INTENT_WORDS.topicMaxWords),
       /** Saludos sueltos: se contestan con una bienvenida y sugerencias, sin gastar una consulta. */
       greetings: z.array(z.string()).default([...DEFAULT_INTENT_WORDS.greetings]),
+      /**
+       * Preguntas por el resultado de un partido ("¿Cómo salió Peñarol?"): a la búsqueda se le
+       * suma `retrievalHint` y al modelo se le aclara con `questionHint` qué se pregunta.
+       */
+      matchResults: z
+        .object({
+          teams: z.array(z.string()).default([...DEFAULT_TEAMS]),
+          retrievalHint: z.string().default('resultado del partido'),
+          // "Sin mezclar": el 24/9/2026 la respuesta juntó el 2-1 ante Cerro con los goleadores del
+          // partido anterior, ante Albion. Sin pedir la fecha del partido: el modelo solo tiene la de
+          // publicación, escribía "jugado el 20" (fue el 19) y el sustento lo rechazaba. La fecha la
+          // pone el motor.
+          questionHint: z
+            .string()
+            .default('pregunta por el resultado del último partido jugado, no por la alineación; no mezcles goles ni datos de otros partidos'),
+        })
+        .default({}),
+      /** Apodos del habla uruguaya ("el manya") y el nombre que usan las notas ("Peñarol"). */
+      aliases: z
+        .array(z.object({ names: z.array(z.string()).min(1), meaning: z.string().min(1) }))
+        .default(() => DEFAULT_ALIASES.map((alias) => ({ names: [...alias.names], meaning: alias.meaning }))),
       /** El texto de esa bienvenida. */
       greetingReply: z
         .string()

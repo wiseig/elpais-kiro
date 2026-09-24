@@ -137,23 +137,31 @@ export async function listReaders(ctx: AdminContext, channel: string | undefined
   return { items: readers.map(toReaderItem) };
 }
 
+/** Hasta cuántos días atrás de su última actividad se buscan las preguntas de un lector. */
+const READER_LOG_DAYS = 30;
+
+/**
+ * Las preguntas de un lector salen del log de cada día, filtrado por su id. Se buscaban por sus
+ * conversaciones, pero la conversación vence a las 24 horas (los mensajes duran 90 días) y al día
+ * siguiente la ficha decía "10 preguntas" arriba y "Sin preguntas registradas" abajo (21/9/2026).
+ */
+async function readerLogs(ctx: AdminContext, reader: ReaderRecord): Promise<QuestionLogRecord[]> {
+  const last = reader.lastActivityAt ? new Date(reader.lastActivityAt) : ctx.now;
+  const from = Number.isNaN(last.getTime()) || last > ctx.now ? ctx.now : last;
+  const days = lastDays(READER_LOG_DAYS, from);
+  const perDay = await Promise.all(days.map((day) => ctx.store.listQuestionLogs(day).catch(() => [] as QuestionLogRecord[])));
+  return perDay.flat().filter((log) => log.readerId === reader.profile.readerId);
+}
+
 export async function readerDetail(ctx: AdminContext, readerId: string): Promise<ReaderDetail> {
   const reader = await ctx.store.getReader(readerId);
   if (!reader) throw new HttpError(404, 'Lector no encontrado.', 'not_found');
   await audit(ctx, 'readers.read', readerId);
-  const [versions, consents, conversations] = await Promise.all([
+  const [versions, consents, logs] = await Promise.all([
     ctx.store.listProfileVersions(readerId, 20),
     ctx.store.listConsents(readerId),
-    ctx.store.listConversations(readerId),
+    readerLogs(ctx, reader),
   ]);
-  const logs: QuestionLogRecord[] = [];
-  for (const conversation of conversations.slice(-10)) {
-    const messages = await ctx.store.listMessages(conversation.convId);
-    for (const message of messages) {
-      const log = await ctx.store.getQuestionLog(message.msgId).catch(() => undefined);
-      if (log) logs.push(log);
-    }
-  }
   return {
     reader: toReaderItem(reader),
     profile: reader.profile,

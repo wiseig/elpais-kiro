@@ -183,7 +183,7 @@ function DetailView({ detail }: { detail: QuestionDetail }) {
           <h3 className="h3">{rejectedByRelevance(log) ? 'Resumen descartado por el filtro de relevancia' : 'Resumen descartado por falta de sustento'}</h3>
           <p className="muted small">
             {rejectedByRelevance(log)
-              ? `El sustento pasó (${fmtNumber(log.groundingScore, 2)}) pero el filtro de relevancia del guardrail dio ${fmtNumber(log.relevanceScore, 2)} (mínimo ${fmtNumber(GUARDRAIL_RELEVANCE_THRESHOLD, 1)}): juzgó que el texto no contesta la pregunta. Con preguntas del tipo "qué dice El País sobre…" suele ser un falso negativo, porque espera una respuesta sobre publicaciones y no la noticia.`
+              ? `El sustento pasó (${fmtNumber(log.groundingScore, 2)}) pero el filtro de relevancia del guardrail dio ${fmtNumber(log.relevanceScore, 2)} (mínimo ${fmtNumber(GUARDRAIL_RELEVANCE_THRESHOLD, 1)}): juzgó que el texto no contesta la pregunta. Pasa cuando el resumen es correcto pero habla de otra cosa que lo preguntado: de otro día (una pregunta por "esta tarde" contestada con una nota de hace días sin decir de cuándo es) o de la noticia cuando la pregunta es "qué dice El País sobre…".`
               : 'El modelo escribió esto, el guardrail de Bedrock no pudo respaldarlo contra las notas y el lector recibió, en su lugar, las fuentes para leerlas completas. Sirve para ver qué afirmación se fue de los fragmentos.'}
           </p>
           <div className="answer answer--rejected">{log.unverifiedAnswer}</div>
@@ -191,7 +191,7 @@ function DetailView({ detail }: { detail: QuestionDetail }) {
       )}
 
       <section>
-        <h3 className="h3">Fuentes ({log.sources.length})</h3>
+        <h3 className="h3">{log.hadCoverage ? 'Fuentes' : 'Notas relacionadas'} ({log.sources.length})</h3>
         {log.sources.length === 0 ? (
           <Empty text="Sin fuentes citadas." />
         ) : (

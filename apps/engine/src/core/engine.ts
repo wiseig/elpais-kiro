@@ -18,6 +18,7 @@ import type {
 } from '@pelp/domain';
 import {
   CONSENT_TEXT_VERSIONS,
+  LATEST_ONLY_MESSAGE,
   DEFAULT_INTENT_WORDS,
   addDays,
   cleanQuestion,
@@ -25,10 +26,14 @@ import {
   describeDay,
   digestSection,
   digestWindowDays,
+  expandAliases,
   hourKey,
   isAnswerableSuggestion,
   isDigestRequest,
   isGreeting,
+  isMatchResultQuestion,
+  matchResultGuardQuestion,
+  isTimeSensitive,
   montevideoDay,
   needsRewrite,
   normalizeQuestion,
@@ -37,13 +42,14 @@ import {
   wordListRegex,
   neutralizeSourceFrame,
   sourceFrameTopic,
+  startsWithNoCoverage,
   topicOverlap,
 } from '@pelp/domain';
 import { questionHash } from '@pelp/domain/node';
 import { costUsd, parseJsonObject } from '@pelp/bedrock';
 import { buildOffTopicUserMessage, buildRewriteUserMessage, getDeniedTopicPrompt, getOffTopicPrompt, getPrompt } from '@pelp/prompts';
 import { budgetState, noteSpend } from './budget';
-import { generateCanonical, sumCost, sumUsage } from './canonical';
+import { generateCanonical, outdatedNotice, sumCost, sumUsage } from './canonical';
 import type { ConfigSource } from './config';
 import type { CorpusBodyGateway, EventPublisher, GuardrailGateway, ModelGateway, RetrieverGateway } from './gateways';
 import type { Logger } from './log';
@@ -134,6 +140,9 @@ interface BlockedNoticeInput {
   day: string;
   startedAt: number;
   calls: ModelCall[];
+  /** La conversación en curso: sin esto el bloqueo de una repregunta quedaba suelto, en el turno 0. */
+  conversationId?: string;
+  turn?: number;
 }
 
 /**
@@ -149,7 +158,7 @@ async function blockedNotice(deps: EngineDeps, input: BlockedNoticeInput): Promi
   await deps.store
     .putQuestionLog({
       msgId,
-      convId: input.inbound.conversationId ?? 'sin-conversacion',
+      convId: input.conversationId ?? input.inbound.conversationId ?? 'sin-conversacion',
       ...(personalizedMode ? { readerId: input.reader.profile.readerId } : {}),
       channel: input.inbound.channel,
       day: input.day,
@@ -169,12 +178,12 @@ async function blockedNotice(deps: EngineDeps, input: BlockedNoticeInput): Promi
       model: input.config.answering.model,
       corpusVersion: input.config.corpus.version || 'initial',
       blocked: input.kind,
-      turn: 0,
+      turn: input.turn ?? 0,
     })
     .catch((error: unknown) => deps.log.error('block.log_failed', { error: String(error) }));
   const answer: Answer = {
     answerId: msgId,
-    conversationId: input.inbound.conversationId ?? '',
+    conversationId: input.conversationId ?? input.inbound.conversationId ?? '',
     blocks: [{ type: 'notice', text: input.text, code: input.code }],
     hadCoverage: false,
     personalized: false,
@@ -820,17 +829,32 @@ export async function askQuestion(deps: EngineDeps, inbound: InboundMessage): Pr
     };
   }
 
-  // Los temas sueltos se convierten en pregunta antes de clasificar: el clasificador marcaba
-  // "FMED" o "Valentina Cancela" como fuera de alcance por no tener forma de pregunta.
-  const scoped = asExplicitQuestion(masked, intents);
+  // "El manya" es Peñarol, pero ni el índice ni el modelo lo saben. Ver DEFAULT_ALIASES.
+  const asked = expandAliases(masked, config.intents.aliases);
 
   const calls: ModelCall[] = [];
+  const conversation = await loadConversation(deps, reader, inbound, now);
+  const turns = (conversation.turnsData ?? []).slice(-config.answering.memoryTurns * 2);
+  // La reescritura recibe lo que escribió el lector, no el texto envuelto: con "En uruguay" el
+  // envoltorio le entregaba "¿Qué se sabe sobre En uruguay?", que parece una pregunta
+  // completa, así que la daba por autónoma y se perdía el turno anterior (14/9/2026).
+  // Y va antes del clasificador: el 19/9/2026 "¿Qué repercusión tuvo esa noticia?", justo
+  // después de preguntar por el cruce de Oddone con un periodista, se juzgó suelta y salió
+  // bloqueada por fuera de tema.
+  const rewrite = await rewriteQuestion(deps, config, asked, turns);
+  calls.push(...rewrite.calls);
+
+  // Los temas sueltos se convierten en pregunta antes de clasificar: el clasificador marcaba
+  // "FMED" o "Valentina Cancela" como fuera de alcance por no tener forma de pregunta.
+  const scoped = asExplicitQuestion(rewrite.question, intents);
+  const blockContext = { conversationId: conversation.convId, turn: conversation.turns };
+
   const classification = await classify(deps, config, scoped);
   calls.push(...classification.calls);
   if (classification.deniedTopic) {
     await recordBlock(deps, channel, 'denied_topic', masked, `${classification.deniedTopic} · evidencia: "${classification.evidence ?? ''}"`);
     await recordCosts(deps, calls, day, channel);
-    return blockedNotice(deps, { config, reader, inbound, question: masked, kind: 'denied_topic', text: CANNED.blocked, code: 'blocked', day, startedAt, calls });
+    return blockedNotice(deps, { config, reader, inbound, question: masked, kind: 'denied_topic', text: CANNED.blocked, code: 'blocked', day, startedAt, calls, ...blockContext });
   }
   if (classification.offTopic && (await publishedCovers(deps, config, scoped, day, now))) {
     // El clasificador mira la pregunta sola; acá se mira lo que el diario publicó, que es la
@@ -841,32 +865,32 @@ export async function askQuestion(deps: EngineDeps, inbound: InboundMessage): Pr
   if (classification.offTopic) {
     await recordBlock(deps, channel, 'off_topic', masked);
     await recordCosts(deps, calls, day, channel);
-    return blockedNotice(deps, { config, reader, inbound, question: masked, kind: 'off_topic', text: CANNED.offTopic, code: 'off_topic', day, startedAt, calls });
+    return blockedNotice(deps, { config, reader, inbound, question: masked, kind: 'off_topic', text: CANNED.offTopic, code: 'off_topic', day, startedAt, calls, ...blockContext });
   }
 
-  const conversation = await loadConversation(deps, reader, inbound, now);
-  const turns = (conversation.turnsData ?? []).slice(-config.answering.memoryTurns * 2);
-  // La reescritura recibe lo que escribió el lector, no el texto envuelto: con "En uruguay" el
-  // envoltorio le entregaba "¿Qué se sabe sobre En uruguay?", que parece una pregunta
-  // completa, así que la daba por autónoma y se perdía el turno anterior (14/9/2026).
-  const rewrite = await rewriteQuestion(deps, config, masked, turns);
-  calls.push(...rewrite.calls);
   // La intención se mide sobre lo que escribió el lector, no sobre el texto ya envuelto: con
   // "titulares" el envoltorio sumaba "qué se sabe sobre…" y la frase dejaba de entrar
   // por corta. Se mira también la reescritura, por si el panorama aparece en una repregunta.
-  const wantsDigest = isDigestRequest(masked, intents) || isDigestRequest(rewrite.question, intents);
+  const wantsDigest = isDigestRequest(asked, intents) || isDigestRequest(rewrite.question, intents);
   // "Resumen de judiciales" pide una sección entera, no un tema: se arma con sus notas en vez
   // de mandar el nombre de la sección al índice vectorial, que traía cualquier cosa.
-  const section = digestSection(masked, intents) ?? digestSection(rewrite.question, intents);
+  const section = digestSection(asked, intents) ?? digestSection(rewrite.question, intents);
   // Y con el panorama la pregunta viaja sin envolver: preguntarle al modelo por "Portada" como
   // tema lo hacía arrancar con "no publicó sobre Portada" antes del resumen.
   // Si el lector (o una tarjeta prearmada) puso al diario de sujeto, se lo saca: "¿Qué dice El
   // País sobre X?" hundía la relevancia del guardrail a 0,02 con la noticia bien contada, y el
   // 15/9/2026 dejó sin respuesta una pregunta prearmada con sustento 0,95. Ver neutralizeSourceFrame.
-  const standalone = wantsDigest ? cleanQuestion(masked) : neutralizeSourceFrame(asExplicitQuestion(rewrite.question, intents));
+  // "¿Cómo salió Peñarol?" pregunta por el resultado: se lo dice al índice y al modelo, que si no
+  // traían las elecciones del club y contestaban con la alineación de la previa. Ver isMatchResultQuestion.
+  const results = config.intents.matchResults;
+  const matchResult = !wantsDigest && (isMatchResultQuestion(asked, results.teams) || isMatchResultQuestion(rewrite.question, results.teams));
+  const baseStandalone = wantsDigest ? cleanQuestion(asked) : neutralizeSourceFrame(asExplicitQuestion(rewrite.question, intents));
+  const standalone = matchResult && results.questionHint.trim() ? `${baseStandalone} (${results.questionHint.trim()})` : baseStandalone;
   // Al índice va el tema pelado, nunca envuelto ni con el diario adentro: "El País" pesa más que
   // el tema y arrastra las notas que hablan del diario. Ver CanonicalInput.retrievalQuery.
-  const retrievalQuery = sourceFrameTopic(rewrite.question) ?? cleanQuestion(rewrite.question);
+  const baseRetrieval = sourceFrameTopic(rewrite.question) ?? cleanQuestion(rewrite.question);
+  const retrievalQuery = matchResult && results.retrievalHint.trim() ? `${baseRetrieval} ${results.retrievalHint.trim()}` : baseRetrieval;
+  if (matchResult) deps.log.info('intent.match_result', { question: masked.slice(0, 120) });
 
   const qHash = questionHash(standalone);
   const corpusVersion = config.corpus.version || 'initial';
@@ -878,7 +902,7 @@ export async function askQuestion(deps: EngineDeps, inbound: InboundMessage): Pr
     deps.log.metric('CacheHit', 1);
   } else {
     const digest = wantsDigest
-      ? await digestForDay(deps, day, config.intents.digest, section, digestWindowDays(masked))
+      ? await digestForDay(deps, day, config.intents.digest, section, digestWindowDays(asked))
       : undefined;
     if (digest) deps.log.info('canonical.digest', { notes: digest.chunks.length, section: section?.names[0] ?? null });
     const generated = await generateCanonical(
@@ -889,7 +913,7 @@ export async function askQuestion(deps: EngineDeps, inbound: InboundMessage): Pr
         log: deps.log,
         enrichChunks: (chunks) => enrichChunks(deps, chunks),
       },
-      { question: standalone, retrievalQuery, today: day, model: budget.model, config, now, ...(digest ? { digest } : {}) },
+      { question: standalone, retrievalQuery, today: day, model: budget.model, config, now, ...(digest ? { digest } : {}), ...(matchResult ? { newestFirst: true, guardQuestion: matchResultGuardQuestion(asked, results.teams) ?? baseStandalone } : {}) },
     );
     calls.push(...generated.calls);
     const sources = await withCorpusExtras(deps, generated.sources, generated.chunks);
@@ -915,6 +939,15 @@ export async function askQuestion(deps: EngineDeps, inbound: InboundMessage): Pr
         .catch((error: unknown) => deps.log.error('cache.persist_failed', { error: String(error) }));
     }
   }
+
+  // "¿Cómo salió Peñarol contra Cerro?" traía la previa del partido y contestaba "El País no
+  // publicó sobre esto" con la previa abajo (19/9/2026). Si la pregunta espera lo de hoy y hay
+  // notas del tema, se dice que es lo último publicado y las fuentes llevan el aviso.
+  const timeSensitive = !wantsDigest && (isTimeSensitive(asked) || isTimeSensitive(standalone));
+  if (timeSensitive && !canonical.hadCoverage && canonical.sources.length && startsWithNoCoverage(canonical.answer)) {
+    canonical = { ...canonical, answer: LATEST_ONLY_MESSAGE };
+  }
+  const outdated = outdatedNotice(timeSensitive, canonical.sources, canonical.hadCoverage, day);
 
   const msgId = ulid(now.getTime());
   const at = new Date(Date.parse(now.toISOString())).toISOString();
@@ -955,7 +988,7 @@ export async function askQuestion(deps: EngineDeps, inbound: InboundMessage): Pr
   }
 
   const blocks: AnswerBlock[] = [{ type: 'text', text: finalText }];
-  if (canonical.sources.length) blocks.push({ type: 'sources', items: canonical.sources });
+  if (canonical.sources.length) blocks.push({ type: 'sources', items: canonical.sources, ...(outdated ? { outdated } : {}) });
   if (canonical.hadCoverage) blocks.push({ type: 'cta', text: config.answering.ctaText, url: canonical.sources[0]?.url ?? config.answering.ctaUrl });
   // Las repreguntas adaptadas se filtran y, si quedan pocas, se completan con las que ya sabemos
   // que tienen respuesta. Nunca se le ofrece al lector una pregunta que después vamos a rechazar.

@@ -76,6 +76,7 @@ interface GuardrailsForm {
   digestFillerText: string;
   greetingsText: string;
   greetingReply: string;
+  aliasesText: string;
   digestMaxWords: number;
   digestNotes: number;
   digestSkipText: string;
@@ -99,6 +100,20 @@ function sectionsFromText(text: string): { names: string[]; match: string[] }[] 
     .filter((section) => section.names.length > 0 && section.match.length > 0);
 }
 
+/** Un apodo por línea: "manya, carbonero = Peñarol". */
+function aliasesToText(aliases: readonly { names: string[]; meaning: string }[]): string {
+  return aliases.map((alias) => `${alias.names.join(', ')} = ${alias.meaning}`).join('\n');
+}
+
+function aliasesFromText(text: string): { names: string[]; meaning: string }[] {
+  return fromLines(text)
+    .map((line) => {
+      const [names = '', meaning = ''] = line.split('=');
+      return { names: names.split(',').map((item) => item.trim()).filter(Boolean), meaning: meaning.trim() };
+    })
+    .filter((alias) => alias.names.length > 0 && alias.meaning.length > 0);
+}
+
 function formFromConfig(config: Config): GuardrailsForm {
   return {
     deniedTopicsText: toLines(config.guardrails.deniedTopics),
@@ -116,6 +131,7 @@ function formFromConfig(config: Config): GuardrailsForm {
     digestFillerText: toLines(config.intents.digest.filler),
     greetingsText: toLines(config.intents.greetings),
     greetingReply: config.intents.greetingReply,
+    aliasesText: aliasesToText(config.intents.aliases),
     digestMaxWords: config.intents.digest.maxWords,
     digestNotes: config.intents.digest.notes,
     digestSkipText: toLines(config.intents.digest.skipSections),
@@ -141,6 +157,8 @@ function mergeConfig(base: Config, form: GuardrailsForm): Config {
       topicMaxWords: form.topicMaxWords,
       greetings: fromLines(form.greetingsText),
       greetingReply: form.greetingReply,
+      aliases: aliasesFromText(form.aliasesText),
+      matchResults: base.intents.matchResults,
       digest: {
         words: fromLines(form.digestWordsText),
         today: fromLines(form.digestTodayText),
@@ -388,6 +406,14 @@ export default function GuardrailsPage() {
             <div className="form-grid__full">
               <Field label="Mensaje de bienvenida" hint="Lo que recibe quien solo saluda.">
                 <textarea className="input" rows={3} value={form.greetingReply} onChange={(event) => set('greetingReply', event.target.value)} />
+              </Field>
+            </div>
+            <div className="form-grid__full">
+              <Field
+                label="Apodos"
+                hint="Uno por línea, con el nombre que usan las notas después del igual: «manya, carbonero = Peñarol». Se cambian antes de clasificar y de buscar; en el log queda lo que escribió el lector. Evitá los que tienen otra lectura probable («celeste» suelto es un color)."
+              >
+                <textarea className="input" rows={5} value={form.aliasesText} onChange={(event) => set('aliasesText', event.target.value)} />
               </Field>
             </div>
             <div className="form-grid__full">

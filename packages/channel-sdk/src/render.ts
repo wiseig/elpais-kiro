@@ -47,7 +47,8 @@ export function answerToPlainText(answer: Answer, options: { maxChars: number; p
         parts.push(`ℹ️ ${block.text}`);
         break;
       case 'sources':
-        if (block.items.length) parts.push(`Fuentes:\n${renderSourcesList(block.items)}`);
+        if (block.outdated) parts.push(`⚠️ Puede estar desactualizada. ${block.outdated.detail}`);
+        if (block.items.length) parts.push(`${answer.hadCoverage ? 'Fuentes' : 'Notas relacionadas'}:\n${renderSourcesList(block.items)}`);
         break;
       case 'cta':
         parts.push(`${block.text}: ${block.url}`);
@@ -72,7 +73,10 @@ export function answerToMarkdown(answer: Answer): string {
         case 'notice':
           return `> ${block.text}`;
         case 'sources':
-          return block.items.map((source) => `- [${source.title}](${source.url}) · ${source.date}`).join('\n');
+          return [
+            ...(block.outdated ? [`> ⚠️ Puede estar desactualizada. ${block.outdated.detail}`] : []),
+            ...block.items.map((source) => `- [${source.title}](${source.url}) · ${source.date}`),
+          ].join('\n');
         case 'cta':
           return `[${block.text}](${block.url})`;
         case 'suggestions':

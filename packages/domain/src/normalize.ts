@@ -82,8 +82,16 @@ export function needsRewrite(question: string, hasHistory: boolean): boolean {
 const PRESENT_ANCHORS =
   /\b(hoy|ahora|ahora mismo|actual|actualmente|vigente|reci[eé]n|[uú]ltima hora|ma[nñ]ana|pasado ma[nñ]ana|anoche|esta (mañana|tarde|noche|semana|semana|jornada)|este (finde|fin de semana|mes|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)|fin de semana|finde|pr[oó]xim[oa]s? (d[ií]as|horas|semana)|en estos d[ií]as|va a (estar|llover|hacer)|c[oó]mo est[aá]|qu[eé] tiempo)\b/i;
 
+/**
+ * Preguntas que no dicen "hoy" pero lo esperan: "¿Cómo salió Peñarol?", "¿Cómo cerró el dólar?".
+ * El 19/9/2026 la del dólar se contestó con el cierre del 17 como si fuera el del día, y la de
+ * Peñarol con el partido de la semana anterior. Se mira sin acentos: `\b` no ve la "ó" final.
+ */
+const IMPLICIT_RECENT =
+  /\b(?:(?:como|cuanto) (?:salio|cerro|termino|quedo|va|viene)|como le fue|(?:quien|que equipo) (?:gano|perdio)|gano|perdio|empato|resultados?|cotiza(?:cion)?|a cuanto esta|ultim[oa]s? (?:noticias?|novedades|partido|dato|resultado))\b/;
+
 export function isTimeSensitive(question: string): boolean {
-  return PRESENT_ANCHORS.test(question.normalize('NFC'));
+  return PRESENT_ANCHORS.test(question.normalize('NFC')) || IMPLICIT_RECENT.test(foldAccents(question));
 }
 
 /** Sin acentos y en minúsculas: `\b` de JavaScript no reconoce las vocales acentuadas. */
@@ -193,6 +201,111 @@ export const DEFAULT_DIGEST_SECTIONS: DigestSection[] = [
   { names: ['tecnologia'], match: ['vida-actual/tecnologia'] },
   { names: ['informacion', 'nacionales'], match: ['informacion'] },
 ];
+
+/**
+ * Equipos que el lector nombra al preguntar por un resultado. Van sin acentos y en minúscula.
+ * Varios son palabras comunes ("nacional", "cerro", "progreso"): por eso solo cuentan detrás de
+ * un artículo, una preposición o el verbo de la pregunta, y "el presupuesto nacional" no es un club.
+ */
+export const DEFAULT_TEAMS: string[] = [
+  'penarol', 'nacional', 'defensor sporting', 'defensor', 'danubio', 'liverpool', 'wanderers', 'montevideo wanderers',
+  'river plate', 'river', 'cerro', 'cerro largo', 'boston river', 'racing', 'progreso', 'plaza colonia', 'juventud',
+  'miramar misiones', 'rampla', 'rampla juniors', 'fenix', 'deportivo maldonado', 'montevideo city torque', 'city torque',
+  'torque', 'albion', 'rentistas', 'cerrito', 'seleccion uruguaya', 'seleccion', 'celeste',
+];
+
+const RESULT_VERBS = /\b(?:(?:como|cuanto) (?:salio|termino)|como le fue|gano|perdio|empato|resultados?)\b/;
+const MATCH_WORDS = /\b(?:contra|ante|vs|versus|clasico|partido)\b/;
+/** Otras cosas que un club "gana" o "pierde" y que no son un partido. */
+const NOT_A_MATCH = /\b(?:elecciones|eleccion|votacion|asamblea|premio|licitacion|juicio|demanda)\b/;
+const TEAM_LEAD = '(?:^|[¿?¡!.,;:()"\'-]\\s*|\\b(?:el|al|a|de|del|contra|ante|vs|y|con|le|la|los|sobre|salio|termino|gano|perdio|empato|fue)\\s+)';
+
+/**
+ * "¿Cómo salió Peñarol?" pregunta por el resultado del último partido. Suelta, la búsqueda traía
+ * las elecciones del club y la previa con las probables alineaciones, y el modelo contestó con el
+ * once titular (24/9/2026). Con "resultado del partido" en la consulta aparece la crónica.
+ */
+export function isMatchResultQuestion(text: string, teams: readonly string[] = DEFAULT_TEAMS): boolean {
+  const folded = foldAccents(text).replace(/\s+/g, ' ');
+  if (!RESULT_VERBS.test(folded) || NOT_A_MATCH.test(folded)) return false;
+  return MATCH_WORDS.test(folded) || matchTeams(text, teams).length > 0;
+}
+
+/** Los equipos que nombra la pregunta, en orden y como los escribió el lector ("Peñarol", "Cerro"). */
+export function matchTeams(text: string, teams: readonly string[] = DEFAULT_TEAMS): string[] {
+  const names = teams.map((team) => foldAccents(team).trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!names.length) return [];
+  // Sin acentos el texto mide lo mismo que en NFC, así que las posiciones sirven para el original.
+  const original = text.normalize('NFC').replace(/\s+/g, ' ');
+  const folded = foldAccents(original);
+  if (folded.length !== original.length) return [];
+  const regex = new RegExp(`${TEAM_LEAD}(${names.map(escapeRegex).join('|')})\\b`, 'g');
+  const found: string[] = [];
+  for (const match of folded.matchAll(regex)) {
+    const name = match[1] ?? '';
+    const start = (match.index ?? 0) + match[0].length - name.length;
+    const written = original.slice(start, start + name.length);
+    const pretty = written === written.toLowerCase() ? written.replace(/(^|\s)\p{L}/gu, (letter) => letter.toUpperCase()) : written;
+    if (!found.some((item) => foldAccents(item) === name)) found.push(pretty);
+  }
+  return found;
+}
+
+/**
+ * La pregunta, sin ambigüedad, contra la que el guardrail mide la relevancia. El 24/9/2026 Nova
+ * Pro contestó bien "Peñarol ganó 2-1 a Cerro en su último partido" a "¿Cuánto salió el manya?" y a
+ * "¿Cómo salió Peñarol esta tarde?", y el filtro de relevancia las bajó a 0,07 y 0,01: leía
+ * "cuánto salió" como un precio y "esta tarde" como algo que la nota del 20 no podía contestar.
+ * De cuándo es el partido lo dicen la primera oración y el aviso de las fuentes.
+ */
+export function matchResultGuardQuestion(text: string, teams: readonly string[] = DEFAULT_TEAMS): string | undefined {
+  const named = matchTeams(text, teams);
+  if (!named.length) return undefined;
+  return `¿Cuál fue el resultado del último partido de ${named.slice(0, 2).join(' contra ')}?`;
+}
+
+/** Un apodo del habla uruguaya y el nombre con que lo escribe el diario. */
+export interface Alias {
+  names: string[];
+  meaning: string;
+}
+
+/**
+ * Apodos que el lector usa y las notas no. El 19/9/2026 "¿Cuánto salió el manya?" recuperó el
+ * informe del mercado de pases de Nacional y el modelo contestó que "el manya, Gastón
+ * Martirena, llegó sin costo": el índice no sabe que "manya" es Peñarol, y "cuánto salió" se
+ * leyó como precio. Van solo apodos sin otra lectura probable: "celeste" suelto es un color y
+ * "el Frente" también es un frente frío, así que la selección entra solo como "la Celeste".
+ */
+export const DEFAULT_ALIASES: Alias[] = [
+  { names: ['manya', 'manyas', 'carbonero', 'carboneros', 'aurinegro', 'aurinegros', 'mirasol', 'mirasoles'], meaning: 'Peñarol' },
+  { names: ['bolso', 'bolsos', 'bolsilludo', 'bolsilludos', 'tricolor', 'tricolores'], meaning: 'Nacional' },
+  { names: ['la celeste'], meaning: 'la selección uruguaya' },
+  { names: ['la viola'], meaning: 'Defensor Sporting' },
+  { names: ['los bichos colorados'], meaning: 'Rentistas' },
+];
+
+const ACCENT_CLASS: Record<string, string> = { a: '[aáà]', e: '[eéè]', i: '[iíì]', o: '[oóò]', u: '[uúüù]', n: '[nñ]' };
+
+/** El apodo como patrón que no distingue acentos ni mayúsculas y solo toma palabras enteras. */
+function aliasPattern(name: string): string {
+  const body = [...foldAccents(name).trim()].map((char) => ACCENT_CLASS[char] ?? escapeRegex(char)).join('');
+  return `(?<![\\p{L}\\p{N}])${body.replace(/ +/g, '\\s+')}(?![\\p{L}\\p{N}])`;
+}
+
+/**
+ * Cambia los apodos por el nombre que usan las notas, para el clasificador, la reescritura y el
+ * índice. Lo que se guarda en el log sigue siendo lo que escribió el lector.
+ */
+export function expandAliases(text: string, aliases: readonly Alias[] = DEFAULT_ALIASES): string {
+  let out = text;
+  for (const alias of aliases) {
+    const names = alias.names.map((name) => name.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+    if (!names.length || !alias.meaning.trim()) continue;
+    out = out.replace(new RegExp(names.map(aliasPattern).join('|'), 'giu'), alias.meaning.trim());
+  }
+  return out;
+}
 
 export const DEFAULT_INTENT_WORDS: IntentWords = {
   questionMarkers: [

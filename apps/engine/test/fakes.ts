@@ -86,14 +86,14 @@ export function fakeRetriever(chunks: RetrievedChunk[] = [chunk()]) {
 }
 
 export function fakeGuard(overrides: { input?: (text: string) => InputCheck; grounding?: () => GroundingCheck } = {}) {
-  const groundingCalls: { answer: string }[] = [];
+  const groundingCalls: { answer: string; question: string }[] = [];
   return {
     groundingCalls,
     async checkInput(_ref: GuardrailRef, text: string): Promise<InputCheck> {
       return overrides.input ? overrides.input(text) : { action: 'pass', text, kinds: [] };
     },
     async checkGrounding(_ref: GuardrailRef, input: { question: string; answer: string; sources: string[] }): Promise<GroundingCheck> {
-      groundingCalls.push({ answer: input.answer });
+      groundingCalls.push({ answer: input.answer, question: input.question });
       return overrides.grounding ? overrides.grounding() : { passed: true, grounding: 0.9, relevance: 0.8, blockedByContent: false };
     },
   };

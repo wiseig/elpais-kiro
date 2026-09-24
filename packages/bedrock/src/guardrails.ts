@@ -101,17 +101,20 @@ export async function checkGrounding(
 
   let grounding: number | undefined;
   let relevance: number | undefined;
+  // El guardrail puede devolver puntajes subnormales (5e-324, 24/9/2026) que no entran en
+  // DynamoDB. Cuatro decimales sobran para comparar contra un umbral.
+  const score = (value: number | undefined): number | undefined => (value === undefined ? undefined : Math.round(value * 10_000) / 10_000);
   let groundingBlocked = false;
   let relevanceBlocked = false;
   let blockedByContent = false;
   for (const assessment of assessments(output)) {
     for (const filter of assessment.contextualGroundingPolicy?.filters ?? []) {
       if (filter.type === 'GROUNDING') {
-        grounding = filter.score;
+        grounding = score(filter.score);
         if (filter.action === 'BLOCKED') groundingBlocked = true;
       }
       if (filter.type === 'RELEVANCE') {
-        relevance = filter.score;
+        relevance = score(filter.score);
         if (filter.action === 'BLOCKED') relevanceBlocked = true;
       }
     }

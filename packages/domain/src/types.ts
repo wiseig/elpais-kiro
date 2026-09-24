@@ -51,6 +51,17 @@ export interface SourceItem {
   deck?: string;
 }
 
+/**
+ * La pregunta espera lo de hoy y las notas no lo traen: o son de hace días, o ninguna contesta
+ * todavía (la previa de un partido que ya se jugó). Va arriba de las fuentes como aviso.
+ */
+export interface OutdatedNotice {
+  /** Fecha de la nota más nueva, YYYY-MM-DD. */
+  newest: string;
+  /** El detalle en una oración, para mostrar al lado del aviso. */
+  detail: string;
+}
+
 export type NoticeCode =
   | 'consent_required'
   | 'age_confirmation_required'
@@ -64,7 +75,7 @@ export type NoticeCode =
 
 export type AnswerBlock =
   | { type: 'text'; text: string }
-  | { type: 'sources'; items: SourceItem[] }
+  | { type: 'sources'; items: SourceItem[]; outdated?: OutdatedNotice }
   | { type: 'cta'; text: string; url: string }
   | { type: 'suggestions'; items: string[] }
   | { type: 'notice'; text: string; code?: NoticeCode };

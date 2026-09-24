@@ -43,6 +43,23 @@ const INDEX_KEYS = {
   GSI2: { pk: 'GSI2PK', sk: 'GSI2SK' },
 } as const;
 
+/** Lo más chico que DynamoDB acepta guardar: por debajo rechaza el ítem entero ("Number underflow"). */
+const DYNAMO_MIN_MAGNITUDE = 1e-130;
+
+/**
+ * Pasa a cero los números que DynamoDB no puede guardar. El 24/9/2026 el guardrail devolvió una
+ * relevancia de 5e-324 (el double positivo más chico) y el log de la pregunta falló al guardarse:
+ * el lector recibió "No pudimos consultar las notas" por un puntaje que para nosotros es cero.
+ */
+export function storable<T>(value: T): T {
+  if (typeof value === 'number') return (value !== 0 && Math.abs(value) < DYNAMO_MIN_MAGNITUDE ? 0 : value) as T;
+  if (Array.isArray(value)) return value.map((item) => storable(item)) as T;
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, storable(item)])) as T;
+  }
+  return value;
+}
+
 function isConditionalFailure(error: unknown): boolean {
   return (error as { name?: string }).name === 'ConditionalCheckFailedException';
 }
@@ -71,7 +88,7 @@ export class DynamoDb implements Db {
       await this.client.send(
         new PutCommand({
           TableName: this.tableName,
-          Item: item as unknown as Record<string, unknown>,
+          Item: storable(item) as unknown as Record<string, unknown>,
           ...(options?.ifNotExists ? { ConditionExpression: 'attribute_not_exists(PK)' } : {}),
         }),
       );
@@ -101,7 +118,7 @@ export class DynamoDb implements Db {
     if (expr.set && Object.keys(expr.set).length) {
       const sets = Object.entries(expr.set).map(([attribute, value], index) => {
         const token = `:s${index}`;
-        values[token] = value;
+        values[token] = storable(value);
         return `${name(attribute)} = ${token}`;
       });
       parts.push(`SET ${sets.join(', ')}`);
@@ -109,7 +126,7 @@ export class DynamoDb implements Db {
     if (expr.add && Object.keys(expr.add).length) {
       const adds = Object.entries(expr.add).map(([attribute, value], index) => {
         const token = `:a${index}`;
-        values[token] = value;
+        values[token] = storable(value);
         return `${name(attribute)} ${token}`;
       });
       parts.push(`ADD ${adds.join(', ')}`);
@@ -201,7 +218,7 @@ export class MemoryDb implements Db {
   async put<T extends Key>(item: T, options?: { ifNotExists?: boolean }): Promise<boolean> {
     const id = MemoryDb.id(item);
     if (options?.ifNotExists && this.items.has(id)) return false;
-    this.items.set(id, structuredClone(item) as unknown as Record<string, unknown> & Key);
+    this.items.set(id, structuredClone(storable(item)) as unknown as Record<string, unknown> & Key);
     return true;
   }
 

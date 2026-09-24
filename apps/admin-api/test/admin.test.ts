@@ -8,7 +8,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { SNSClient } from '@aws-sdk/client-sns';
 import { describe, expect, it } from 'vitest';
 import { CURRENT_CONSENT_TEXT_VERSION, defaultConfig } from '@pelp/domain';
-import { ConfigProvider, MemoryDb, Store } from '@pelp/engine/core';
+import { ConfigProvider, MemoryDb, Store, resolveReader } from '@pelp/engine/core';
 import type { AdminContext } from '../src/context';
 import { handleAdmin } from '../src/handler';
 import { resetControlCache } from '../src/modules/control';
@@ -231,6 +231,33 @@ describe('admin api', () => {
     expect(tendencias.controlExcluded).toBe(1);
     expect(tendencias.items.some((item) => item.sample.includes('torta de chocolate'))).toBe(false);
     expect(tendencias.items.some((item) => item.sample === '¿Sube el boleto?')).toBe(true);
+  });
+
+  it('la ficha del lector trae sus preguntas aunque la conversación ya haya vencido', async () => {
+    const { store, factory } = makeContext();
+    const reader = await resolveReader(store, 'web', 'hash-1', new Date('2026-09-09T20:00:00Z'), defaultConfig(CURRENT_CONSENT_TEXT_VERSION));
+    const base = {
+      channel: 'web',
+      questionNormalized: 'x',
+      qnormHash: 'h',
+      hadCoverage: true,
+      personalized: false,
+      cached: false,
+      sources: [],
+      canonicalAnswer: 'respuesta',
+      topics: [],
+      latencyMs: 1000,
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      costUsd: 0.001,
+      model: 'm',
+      corpusVersion: 'v1',
+      turn: 1,
+    };
+    // Dos días atrás y sin registro de conversación: la conversación vence a las 24 horas.
+    await store.putQuestionLog({ ...base, msgId: 'a', convId: 'c-1', readerId: reader.profile.readerId, day: '2026-09-09', at: '2026-09-09T20:00:00.000Z', questionMasked: '¿Cómo salió Peñarol?' });
+    await store.putQuestionLog({ ...base, msgId: 'b', convId: 'c-2', readerId: 'otro', day: '2026-09-09', at: '2026-09-09T21:00:00.000Z', questionMasked: '¿Y Nacional?' });
+    const detail = JSON.parse((await handleAdmin(event('GET', `/admin/readers/${reader.profile.readerId}`), factory)).body) as { questions: { msgId: string }[] };
+    expect(detail.questions.map((item) => item.msgId)).toEqual(['a']);
   });
 
   it('canales: registro por defecto, guardado con validación de ARN y lectores agregados con k=20', async () => {

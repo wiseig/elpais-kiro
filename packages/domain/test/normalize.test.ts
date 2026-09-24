@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_INTENT_WORDS, neutralizeSourceFrame, sourceFrameTopic, topicOverlap, addDays, digestWindowDays, isGreeting, sectionFromUrl, dayToEpoch, daysBetweenDays, describeDay, digestSection, futureDayOffset, isDigestRequest, isTimeSensitive, needsRewrite, normalizeQuestion } from '../src/normalize';
+import { DEFAULT_INTENT_WORDS, expandAliases, isMatchResultQuestion, matchResultGuardQuestion, neutralizeSourceFrame, sourceFrameTopic, topicOverlap, addDays, digestWindowDays, isGreeting, sectionFromUrl, dayToEpoch, daysBetweenDays, describeDay, digestSection, futureDayOffset, isDigestRequest, isTimeSensitive, needsRewrite, normalizeQuestion } from '../src/normalize';
 import { isUlid, ulid, ulidTime } from '../src/ulid';
 import { hasMetaTalk, isAllowedUrl, startsWithNoCoverage, validateAnswerText, withoutClosingInvitation } from '../src/validators';
 import { questionHash } from '../src/node';
@@ -76,6 +76,12 @@ describe('preguntas ancladas al presente', () => {
       '¿Llueve mañana?',
       '¿Qué pasó esta semana con el transporte?',
       '¿Cuál es el precio actual del boleto?',
+      // No dicen "hoy", pero lo esperan (19/9/2026).
+      '¿Cómo salió Peñarol?',
+      '1. Cómo salió Peñarol contra Cerro?',
+      '¿Cómo cerró el dólar?',
+      '¿Quién ganó el clásico?',
+      '¿A cuánto está la cotización del euro?',
     ]) expect(isTimeSensitive(q)).toBe(true);
   });
 
@@ -346,5 +352,54 @@ describe('topicOverlap', () => {
   it('devuelve 0 sin palabras con carga', () => {
     expect(topicOverlap('¿qué hay de esto?', 'Cualquier nota')).toBe(0);
     expect(topicOverlap('', 'Cualquier nota')).toBe(0);
+  });
+});
+
+describe('apodos', () => {
+  it('cambia el apodo por el nombre que usan las notas, sin importar acentos ni mayúsculas', () => {
+    expect(expandAliases('Cuanto salió el manya?')).toBe('Cuanto salió el Peñarol?');
+    expect(expandAliases('¿Ganó el Manyá?')).toBe('¿Ganó el Peñarol?');
+    expect(expandAliases('¿Qué hicieron los bolsos?')).toBe('¿Qué hicieron los Nacional?');
+    expect(expandAliases('¿Cuándo juega La Celeste?')).toBe('¿Cuándo juega la selección uruguaya?');
+  });
+
+  it('solo toma palabras enteras y deja en paz las lecturas ambiguas', () => {
+    expect(expandAliases('¿Qué se manyaron los precios?')).toBe('¿Qué se manyaron los precios?');
+    expect(expandAliases('¿Por qué el cielo está celeste?')).toBe('¿Por qué el cielo está celeste?');
+    expect(expandAliases('¿Cómo salió el manya?', [])).toBe('¿Cómo salió el manya?');
+  });
+});
+
+describe('preguntas por el resultado de un partido', () => {
+  it('reconoce el habla de la tribuna', () => {
+    for (const q of [
+      '¿Cómo salió Peñarol?',
+      '1. Cómo salió Peñarol?',
+      'Cómo salió Peñarol contra Cerro?',
+      'Cuanto salió el Peñarol?',
+      '¿Cómo le fue a Nacional?',
+      '¿Ganó Defensor?',
+      '¿Cómo salió el clásico?',
+      '¿Qué resultado sacó la Celeste?',
+    ]) expect(isMatchResultQuestion(q), q).toBe(true);
+  });
+
+  it('no confunde un club con una palabra común ni un partido con otra cosa', () => {
+    for (const q of [
+      '¿Cómo salió el presupuesto nacional?',
+      '¿Quién ganó las elecciones de Peñarol?',
+      '¿Cómo cerró el dólar?',
+      '¿Qué pasó con los trabajadores del Frigorífico Tacuarembó?',
+      '¿Cómo está Peñarol?',
+    ]) expect(isMatchResultQuestion(q), q).toBe(false);
+  });
+});
+
+describe('la pregunta que mide el guardrail en un resultado', () => {
+  it('dice sin vueltas qué se pregunta, con los equipos como los escribió el lector', () => {
+    expect(matchResultGuardQuestion('Cuanto salió el Peñarol?')).toBe('¿Cuál fue el resultado del último partido de Peñarol?');
+    expect(matchResultGuardQuestion('Cómo salió Peñarol esta tarde')).toBe('¿Cuál fue el resultado del último partido de Peñarol?');
+    expect(matchResultGuardQuestion('cómo salió peñarol contra cerro?')).toBe('¿Cuál fue el resultado del último partido de Peñarol contra Cerro?');
+    expect(matchResultGuardQuestion('¿Cómo salió el clásico?')).toBeUndefined();
   });
 });

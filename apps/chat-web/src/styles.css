@@ -1026,6 +1026,8 @@ textarea, input { font: inherit; }
 
 .badge--muted { background: var(--muted-bg); color: var(--text-secondary); }
 
+.badge--warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
+
 .answer-head .link-btn { font-size: 13px; margin-left: auto; }
 
 .answer-body { display: flex; flex-direction: column; gap: 14px; }
@@ -1041,6 +1043,9 @@ textarea, input { font: inherit; }
 .answer-text li + li { margin-top: 4px; }
 
 .sources { margin-top: 2px; }
+
+/* "Puede estar desactualizada": la pregunta espera lo de hoy y las notas no lo traen. */
+.sources-outdated { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; font-size: 13px; color: var(--text-secondary); }
 
 
 .cta {
