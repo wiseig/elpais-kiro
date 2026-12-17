@@ -1,0 +1,330 @@
+<title>Mapa AWS Preguntale a El País</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --paper: #F3F5F8; --surface: #FFFFFF; --ink: #1B2430; --muted: #5E6B7A; --rule: #D8DEE6;
+    --aws: #232F3E; --aws-soft: #E8ECF1; --lane: #F8FAFC;
+    --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    --mono: "IBM Plex Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #0F151B; --surface: #161E26; --ink: #E6EBF0; --muted: #98A5B3; --rule: #2A3542;
+      --aws: #E6EBF0; --aws-soft: #1D2733; --lane: #131B23;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #0F151B; --surface: #161E26; --ink: #E6EBF0; --muted: #98A5B3; --rule: #2A3542;
+    --aws: #E6EBF0; --aws-soft: #1D2733; --lane: #131B23;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; border-bottom: 2px solid var(--rule); padding-bottom: 12px; margin-bottom: 20px; }
+  h1 { font-size: 26px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .kicker { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  h2 { font-size: 17px; font-weight: 600; margin: 28px 0 10px; }
+  p { max-width: 72ch; margin: 0 0 10px; }
+  figure { margin: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 12px; overflow-x: auto; }
+  figure svg { display: block; min-width: 1100px; width: 100%; height: auto; color: var(--ink); font-family: var(--sans); }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .lbl { font-size: 11px; fill: currentColor; }
+  .lbl-s { font-size: 10px; fill: var(--muted); }
+  .lane-title { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; fill: var(--muted); }
+  .aws-title { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; fill: var(--aws); font-weight: 500; }
+  .lane { fill: var(--lane); stroke: var(--rule); stroke-width: 1; stroke-dasharray: 5 4; }
+  .awsbox { fill: var(--aws-soft); stroke: var(--aws); stroke-width: 1.4; }
+  .ext { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 5 4; }
+  .edge { stroke: currentColor; stroke-width: 1.3; fill: none; }
+  .edge-s { stroke: var(--muted); stroke-width: 1.1; fill: none; stroke-dasharray: 4 3; }
+  .tag { font-size: 9.5px; fill: var(--muted); font-family: var(--mono); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px 28px; }
+  .grid dl { margin: 0; }
+  .grid h3 { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 12px 0 6px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13.5px; }
+  dt { font-weight: 600; white-space: nowrap; }
+  dt .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 6px; }
+  dd { margin: 0; color: var(--ink); }
+  dd code { font-family: var(--mono); font-size: 12px; background: var(--aws-soft); padding: 0 4px; border-radius: 3px; }
+  ol { max-width: 76ch; padding-left: 22px; margin: 0; font-size: 14px; }
+  ol li { margin-bottom: 5px; }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 18px; max-width: 80ch; }
+  @media print { body { background: #fff; } .page { padding: 0; } figure { border: none; } }
+</style>
+
+<div class="page">
+<header>
+  <div>
+    <div class="kicker">Preguntale a El País · entorno dev · cuenta 178042202224 · us-east-1</div>
+    <h1>Mapa AWS Preguntale a El País</h1>
+  </div>
+  <div class="kicker">Estado al 28/10/2026</div>
+</header>
+
+<figure>
+<svg viewBox="0 0 1300 1064" role="img" aria-label="Mapa de la cuenta AWS de Preguntale a El País: los lectores entran por CloudFront, WAF y API Gateway a la Lambda del motor, que usa Bedrock Guardrails, modelos Nova y la Knowledge Base sobre S3 y S3 Vectors; los jobs programados cargan el corpus desde el feed de El País y la API de Daily Brief; WhatsApp entra por End User Messaging, SNS y SQS y recibe la respuesta por EventBridge; el backoffice tiene su propia entrada y se autentica con un pool de Cognito propio; DynamoDB, Secrets Manager, CloudWatch y SNS son compartidos.">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+    <marker id="arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+
+    <!-- Tiles: colores de categoría de AWS. Ícono esquemático, no el oficial. -->
+    <symbol id="t-lambda" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#ED7100"/><text x="26" y="37" text-anchor="middle" font-size="30" font-weight="600" fill="#fff" font-family="Georgia, serif">λ</text></symbol>
+    <symbol id="t-s3" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#7AA116"/><ellipse cx="26" cy="15" rx="13" ry="4.5" fill="#fff"/><path d="M13 15 l3.5 23 q9.5 4.5 19 0 l3.5 -23" fill="none" stroke="#fff" stroke-width="2.5"/></symbol>
+    <symbol id="t-s3v" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#7AA116"/><ellipse cx="26" cy="15" rx="13" ry="4.5" fill="#fff"/><path d="M13 15 l3.5 23 q9.5 4.5 19 0 l3.5 -23" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="20" cy="28" r="2" fill="#fff"/><circle cx="26" cy="31" r="2" fill="#fff"/><circle cx="32" cy="27" r="2" fill="#fff"/></symbol>
+    <symbol id="t-ddb" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#C925D1"/><ellipse cx="26" cy="14" rx="13" ry="4.5" fill="#fff"/><path d="M13 14 V36 a13 4.5 0 0 0 26 0 V14" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M13 25 a13 4.5 0 0 0 26 0" fill="none" stroke="#fff" stroke-width="2"/></symbol>
+    <symbol id="t-cf" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#8C4FFF"/><circle cx="26" cy="26" r="13" fill="none" stroke="#fff" stroke-width="2.5"/><line x1="13" y1="26" x2="39" y2="26" stroke="#fff" stroke-width="2"/><ellipse cx="26" cy="26" rx="6" ry="13" fill="none" stroke="#fff" stroke-width="2"/></symbol>
+    <symbol id="t-api" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#8C4FFF"/><path d="M19 16 l-8 10 l8 10 M33 16 l8 10 l-8 10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="t-waf" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#DD344C"/><path d="M26 11 l13 5 v9 c0 9 -6 14 -13 17 c-7 -3 -13 -8 -13 -17 v-9 z" fill="#fff"/></symbol>
+    <symbol id="t-lock" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#DD344C"/><rect x="16" y="24" width="20" height="15" rx="2" fill="#fff"/><path d="M20 24 v-5 a6 6 0 0 1 12 0 v5" fill="none" stroke="#fff" stroke-width="2.5"/></symbol>
+    <symbol id="t-cog" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#DD344C"/><circle cx="26" cy="19" r="6" fill="#fff"/><path d="M14 40 a12 10 0 0 1 24 0 z" fill="#fff"/></symbol>
+    <symbol id="t-sqs" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#E7157B"/><rect x="12" y="15" width="28" height="6" rx="3" fill="#fff"/><rect x="12" y="23" width="28" height="6" rx="3" fill="#fff"/><rect x="12" y="31" width="28" height="6" rx="3" fill="#fff"/></symbol>
+    <symbol id="t-sns" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#E7157B"/><circle cx="18" cy="26" r="4" fill="#fff"/><path d="M24 18 a10 10 0 0 1 0 16 M29 13 a16 16 0 0 1 0 26" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></symbol>
+    <symbol id="t-eb" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#E7157B"/><line x1="10" y1="26" x2="42" y2="26" stroke="#fff" stroke-width="2.5"/><circle cx="16" cy="26" r="3.5" fill="#fff"/><circle cx="26" cy="26" r="3.5" fill="#fff"/><circle cx="36" cy="26" r="3.5" fill="#fff"/></symbol>
+    <symbol id="t-sched" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#E7157B"/><circle cx="26" cy="26" r="13" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M26 16 v10 h8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></symbol>
+    <symbol id="t-cw" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#E7157B"/><polyline points="10,30 18,30 22,18 28,38 32,26 42,26" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></symbol>
+    <symbol id="t-kb" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#01A88D"/><rect x="14" y="12" width="24" height="28" rx="2" fill="none" stroke="#fff" stroke-width="2.5"/><line x1="20" y1="12" x2="20" y2="40" stroke="#fff" stroke-width="2.5"/><line x1="26" y1="20" x2="33" y2="20" stroke="#fff" stroke-width="2"/><line x1="26" y1="26" x2="33" y2="26" stroke="#fff" stroke-width="2"/></symbol>
+    <symbol id="t-guard" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#01A88D"/><path d="M26 11 l13 5 v9 c0 9 -6 14 -13 17 c-7 -3 -13 -8 -13 -17 v-9 z" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M20 26 l4 4 l8 -9" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="t-nova" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#01A88D"/><path d="M26 10 l4 12 l12 4 l-12 4 l-4 12 l-4 -12 l-12 -4 l12 -4 z" fill="#fff"/></symbol>
+    <symbol id="t-voice" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#01A88D"/><rect x="12" y="20" width="3.5" height="12" rx="1" fill="#fff"/><rect x="18" y="14" width="3.5" height="24" rx="1" fill="#fff"/><rect x="24" y="10" width="3.5" height="32" rx="1" fill="#fff"/><rect x="30" y="16" width="3.5" height="20" rx="1" fill="#fff"/><rect x="36" y="20" width="3.5" height="12" rx="1" fill="#fff"/></symbol>
+    <symbol id="t-eum" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#DD344C"/><path d="M12 14 h28 a3 3 0 0 1 3 3 v15 a3 3 0 0 1 -3 3 h-14 l-8 6 v-6 h-6 a3 3 0 0 1 -3 -3 v-15 a3 3 0 0 1 3 -3 z" fill="#fff"/></symbol>
+    <!-- Externos -->
+    <symbol id="t-reader" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#5E6B7A"/><circle cx="26" cy="18" r="7" fill="#fff"/><path d="M12 42 a14 12 0 0 1 28 0 z" fill="#fff"/></symbol>
+    <symbol id="t-team" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#5E6B7A"/><circle cx="19" cy="18" r="5.5" fill="#fff"/><circle cx="33" cy="18" r="5.5" fill="#fff"/><path d="M8 40 a11 10 0 0 1 22 0 z M22 40 a11 10 0 0 1 22 0 z" fill="#fff"/></symbol>
+    <symbol id="t-elpais" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#1F4E8C"/><rect x="12" y="13" width="28" height="26" rx="2" fill="none" stroke="#fff" stroke-width="2.5"/><line x1="17" y1="20" x2="35" y2="20" stroke="#fff" stroke-width="3"/><line x1="17" y1="27" x2="35" y2="27" stroke="#fff" stroke-width="2"/><line x1="17" y1="33" x2="29" y2="33" stroke="#fff" stroke-width="2"/></symbol>
+    <symbol id="t-db" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#1F4E8C"/><text x="26" y="35" text-anchor="middle" font-size="22" font-weight="600" fill="#fff" font-family="Menlo, monospace">{ }</text></symbol>
+    <symbol id="t-wa" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#25D366"/><path d="M12 14 h28 a3 3 0 0 1 3 3 v15 a3 3 0 0 1 -3 3 h-14 l-8 6 v-6 h-6 a3 3 0 0 1 -3 -3 v-15 a3 3 0 0 1 3 -3 z" fill="#fff"/></symbol>
+    <symbol id="t-dc" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="#5865F2"/><path d="M12 14 h28 a3 3 0 0 1 3 3 v15 a3 3 0 0 1 -3 3 h-14 l-8 6 v-6 h-6 a3 3 0 0 1 -3 -3 v-15 a3 3 0 0 1 3 -3 z" fill="#fff"/><circle cx="20" cy="24" r="2.5" fill="#5865F2"/><circle cx="32" cy="24" r="2.5" fill="#5865F2"/></symbol>
+  </defs>
+
+  <rect x="20" y="20" width="180" height="1020" rx="6" class="ext"/>
+  <text x="32" y="44" class="lane-title">Fuera de AWS</text>
+  <rect x="220" y="20" width="1060" height="1020" rx="8" class="awsbox"/>
+  <text x="236" y="44" class="aws-title">AWS · cuenta 178042202224 · us-east-1 · stacks pelp-data · engine · jobs · channels · backoffice</text>
+  <rect x="240" y="62" width="800" height="184" rx="6" class="lane"/>
+  <text x="252" y="82" class="lane-title">1 · Chat web y motor</text>
+  <rect x="240" y="278" width="800" height="260" rx="6" class="lane"/>
+  <text x="252" y="298" class="lane-title">2 · Corpus y conocimiento (RAG)</text>
+  <rect x="240" y="570" width="800" height="220" rx="6" class="lane"/>
+  <text x="252" y="590" class="lane-title">3 · Canal WhatsApp</text>
+  <rect x="240" y="822" width="800" height="190" rx="6" class="lane"/>
+  <text x="252" y="842" class="lane-title">4 · Backoffice</text>
+  <rect x="1060" y="62" width="200" height="950" rx="6" class="lane"/>
+  <text x="1072" y="82" class="lane-title">Compartido</text>
+  <use href="#t-reader" x="36" y="134" width="36" height="36"/>
+  <text x="80" y="148" class="lbl">Lectores</text><text x="80" y="162" class="lbl-s">chat web</text>
+  <use href="#t-elpais" x="36" y="396" width="36" height="36"/>
+  <text x="80" y="410" class="lbl">Feed de El País</text><text x="80" y="424" class="lbl-s">notas de hoy, cada hora</text>
+  <use href="#t-db" x="36" y="436" width="36" height="36"/>
+  <text x="80" y="450" class="lbl">API Daily Brief</text><text x="80" y="464" class="lbl-s">histórico, usuario de servicio</text>
+  <use href="#t-wa" x="36" y="632" width="36" height="36"/>
+  <text x="80" y="646" class="lbl">WhatsApp (Meta)</text><text x="80" y="660" class="lbl-s">lectores en WhatsApp</text>
+  <use href="#t-team" x="36" y="882" width="36" height="36"/>
+  <text x="80" y="896" class="lbl">Equipo El País</text><text x="80" y="910" class="lbl-s">usa el backoffice</text>
+  <use href="#t-cf" x="290" y="126" width="52" height="52"/>
+  <text x="316" y="196" text-anchor="middle" class="lbl">CloudFront</text>
+  <text x="316" y="210" text-anchor="middle" class="lbl-s">chat web (SPA en S3)</text>
+  <use href="#t-waf" x="398" y="126" width="52" height="52"/>
+  <text x="424" y="196" text-anchor="middle" class="lbl">WAF</text>
+  <text x="424" y="210" text-anchor="middle" class="lbl-s">reglas + límite por IP</text>
+  <use href="#t-api" x="506" y="126" width="52" height="52"/>
+  <text x="532" y="196" text-anchor="middle" class="lbl">API Gateway</text>
+  <text x="532" y="210" text-anchor="middle" class="lbl-s">REST /v1</text>
+  <use href="#t-lambda" x="614" y="126" width="52" height="52"/>
+  <text x="640" y="196" text-anchor="middle" class="lbl">Lambda</text>
+  <text x="640" y="210" text-anchor="middle" class="lbl-s">pelp-engine</text>
+  <use href="#t-guard" x="722" y="126" width="52" height="52"/>
+  <text x="748" y="196" text-anchor="middle" class="lbl">Bedrock Guardrail</text>
+  <text x="748" y="210" text-anchor="middle" class="lbl-s">entrada y salida</text>
+  <use href="#t-nova" x="830" y="126" width="52" height="52"/>
+  <text x="856" y="196" text-anchor="middle" class="lbl">Bedrock Nova</text>
+  <text x="856" y="210" text-anchor="middle" class="lbl-s">Pro y Lite</text>
+  <use href="#t-voice" x="938" y="126" width="52" height="52"/>
+  <text x="964" y="196" text-anchor="middle" class="lbl">Transcribe + Polly</text>
+  <text x="964" y="210" text-anchor="middle" class="lbl-s">dictado y lectura</text>
+  <line x1="200" y1="152" x2="290" y2="152" class="edge" marker-end="url(#arr)"/>
+  <line x1="342" y1="152" x2="398" y2="152" class="edge" marker-end="url(#arr)"/>
+  <line x1="450" y1="152" x2="506" y2="152" class="edge" marker-end="url(#arr)"/>
+  <line x1="558" y1="152" x2="614" y2="152" class="edge" marker-end="url(#arr)"/>
+  <line x1="666" y1="152" x2="722" y2="152" class="edge" marker-end="url(#arr)"/>
+  <text x="694" y="144" text-anchor="middle" class="tag">guardrails</text>
+  <line x1="774" y1="152" x2="830" y2="152" class="edge" marker-end="url(#arr)"/>
+  <text x="802" y="144" text-anchor="middle" class="tag">Converse</text>
+  <path d="M640 126 V100 H1072 V152 H1134" class="edge" marker-end="url(#arr)"/>
+  <text x="880" y="92" text-anchor="middle" class="tag">lee y escribe</text>
+  <use href="#t-sched" x="398" y="326" width="52" height="52"/>
+  <text x="462" y="344" class="lbl">EventBridge (reglas)</text><text x="462" y="358" class="lbl-s">8 cron: cada hora y de madrugada</text><text x="462" y="372" class="lbl-s">1 por evento (ProfileDue)</text>
+  <line x1="424" y1="378" x2="424" y2="404" class="edge" marker-end="url(#arr)"/>
+  <use href="#t-lambda" x="398" y="404" width="52" height="52"/>
+  <text x="424" y="474" text-anchor="middle" class="lbl">Lambda jobs</text>
+  <text x="424" y="488" text-anchor="middle" class="lbl-s">sync · reconcile · prune</text>
+  <text x="424" y="502" text-anchor="middle" class="lbl-s">profiler · evals · sesgo · costos</text>
+  <use href="#t-s3" x="540" y="404" width="52" height="52"/>
+  <text x="566" y="474" text-anchor="middle" class="lbl">S3 corpus</text>
+  <text x="566" y="488" text-anchor="middle" class="lbl-s">notas/*.md + metadata</text>
+  <use href="#t-kb" x="682" y="404" width="52" height="52"/>
+  <text x="708" y="474" text-anchor="middle" class="lbl">Bedrock Knowledge Base</text>
+  <text x="708" y="488" text-anchor="middle" class="lbl-s">Titan Embeddings v2</text>
+  <use href="#t-s3v" x="824" y="404" width="52" height="52"/>
+  <text x="850" y="474" text-anchor="middle" class="lbl">S3 Vectors</text>
+  <text x="850" y="488" text-anchor="middle" class="lbl-s">índice coseno, 1024 dims</text>
+  <line x1="200" y1="414" x2="398" y2="414" class="edge" marker-end="url(#arr)"/>
+  <line x1="200" y1="454" x2="398" y2="454" class="edge" marker-end="url(#arr)"/>
+  <line x1="450" y1="430" x2="540" y2="430" class="edge" marker-end="url(#arr)"/>
+  <text x="495" y="422" text-anchor="middle" class="tag">escribe</text>
+  <line x1="592" y1="430" x2="682" y2="430" class="edge" marker-end="url(#arr)"/>
+  <text x="637" y="422" text-anchor="middle" class="tag">ingestión</text>
+  <line x1="734" y1="430" x2="824" y2="430" class="edge" marker-end="url(#arr)"/>
+  <text x="779" y="422" text-anchor="middle" class="tag">vectores</text>
+  <path d="M666 178 H684 V404" class="edge" marker-end="url(#arr)"/>
+  <text x="692" y="330" class="tag">Retrieve</text>
+  <use href="#t-eum" x="290" y="634" width="52" height="52"/>
+  <text x="316" y="704" text-anchor="middle" class="lbl">End User Messaging</text>
+  <text x="316" y="718" text-anchor="middle" class="lbl-s">Social · WhatsApp</text>
+  <use href="#t-sns" x="398" y="634" width="52" height="52"/>
+  <text x="424" y="704" text-anchor="middle" class="lbl">SNS</text>
+  <text x="424" y="718" text-anchor="middle" class="lbl-s">whatsapp-inbound</text>
+  <use href="#t-lambda" x="506" y="634" width="52" height="52"/>
+  <text x="532" y="704" text-anchor="middle" class="lbl">Lambda canal</text>
+  <text x="532" y="718" text-anchor="middle" class="lbl-s">pelp-channel-whatsapp</text>
+  <use href="#t-sqs" x="614" y="634" width="52" height="52"/>
+  <text x="640" y="704" text-anchor="middle" class="lbl">SQS</text>
+  <text x="640" y="718" text-anchor="middle" class="lbl-s">pelp-inbound + DLQ</text>
+  <g opacity="0.5">
+  <use href="#t-lambda" x="722" y="634" width="52" height="52"/>
+  </g>
+  <text x="748" y="704" text-anchor="middle" class="lbl">pelp-engine</text>
+  <text x="748" y="718" text-anchor="middle" class="lbl-s">el mismo motor</text>
+  <use href="#t-eb" x="830" y="634" width="52" height="52"/>
+  <text x="856" y="704" text-anchor="middle" class="lbl">EventBridge bus</text>
+  <text x="856" y="718" text-anchor="middle" class="lbl-s">evento AnswerReady</text>
+  <use href="#t-lambda" x="938" y="634" width="52" height="52"/>
+  <text x="964" y="704" text-anchor="middle" class="lbl">Lambda deliver</text>
+  <text x="964" y="718" text-anchor="middle" class="lbl-s">whatsapp-deliver</text>
+  <line x1="200" y1="650" x2="290" y2="650" class="edge" marker-end="url(#arr)"/>
+  <line x1="342" y1="660" x2="398" y2="660" class="edge" marker-end="url(#arr)"/>
+  <line x1="450" y1="660" x2="506" y2="660" class="edge" marker-end="url(#arr)"/>
+  <line x1="558" y1="660" x2="614" y2="660" class="edge" marker-end="url(#arr)"/>
+  <line x1="666" y1="660" x2="722" y2="660" class="edge" marker-end="url(#arr)"/>
+  <text x="694" y="652" text-anchor="middle" class="tag">consume</text>
+  <line x1="774" y1="660" x2="830" y2="660" class="edge" marker-end="url(#arr)"/>
+  <line x1="882" y1="660" x2="938" y2="660" class="edge" marker-end="url(#arr)"/>
+  <path d="M990 660 H1024 V752 H252 V672 H290" class="edge" marker-end="url(#arr)"/>
+  <text x="640" y="768" text-anchor="middle" class="tag">SendWhatsAppMessage</text>
+  <use href="#t-cf" x="290" y="870" width="52" height="52"/>
+  <text x="316" y="940" text-anchor="middle" class="lbl">CloudFront</text>
+  <text x="316" y="954" text-anchor="middle" class="lbl-s">backoffice (SPA)</text>
+  <use href="#t-waf" x="398" y="870" width="52" height="52"/>
+  <text x="424" y="940" text-anchor="middle" class="lbl">WAF</text>
+  <text x="424" y="954" text-anchor="middle" class="lbl-s">admin</text>
+  <use href="#t-api" x="506" y="870" width="52" height="52"/>
+  <text x="532" y="940" text-anchor="middle" class="lbl">API Gateway</text>
+  <text x="532" y="954" text-anchor="middle" class="lbl-s">REST /admin · JWT</text>
+  <use href="#t-lambda" x="614" y="870" width="52" height="52"/>
+  <text x="640" y="940" text-anchor="middle" class="lbl">Lambda</text>
+  <text x="640" y="954" text-anchor="middle" class="lbl-s">pelp-admin-api</text>
+  <use href="#t-cog" x="830" y="870" width="52" height="52"/>
+  <text x="856" y="940" text-anchor="middle" class="lbl">Cognito</text>
+  <text x="856" y="954" text-anchor="middle" class="lbl-s">pool pelp-backoffice</text>
+  <text x="856" y="968" text-anchor="middle" class="lbl-s">grupo admin</text>
+  <line x1="200" y1="900" x2="290" y2="900" class="edge" marker-end="url(#arr)"/>
+  <line x1="342" y1="900" x2="398" y2="900" class="edge" marker-end="url(#arr)"/>
+  <line x1="450" y1="900" x2="506" y2="900" class="edge" marker-end="url(#arr)"/>
+  <line x1="558" y1="900" x2="614" y2="900" class="edge" marker-end="url(#arr)"/>
+  <path d="M856 870 V856 H532 V870" class="edge-s" marker-end="url(#arr-s)"/>
+  <text x="694" y="850" text-anchor="middle" class="tag">valida el JWT</text>
+  <path d="M666 900 H780 V1000 H1072 V166 H1134" class="edge" marker-end="url(#arr)"/>
+  <text x="926" y="994" text-anchor="middle" class="tag">config · lectores · corpus · jobs</text>
+  <use href="#t-ddb" x="1134" y="126" width="52" height="52"/>
+  <text x="1160" y="196" text-anchor="middle" class="lbl">DynamoDB</text>
+  <text x="1160" y="210" text-anchor="middle" class="lbl-s">pelp-main, tabla única</text>
+  <text x="1160" y="224" text-anchor="middle" class="lbl-s">on-demand · TTL · PITR</text>
+  <use href="#t-lock" x="1134" y="340" width="52" height="52"/>
+  <text x="1160" y="410" text-anchor="middle" class="lbl">Secrets Manager</text>
+  <text x="1160" y="424" text-anchor="middle" class="lbl-s">feed · usuario Daily Brief</text>
+  <text x="1160" y="438" text-anchor="middle" class="lbl-s">HMAC de identidades</text>
+  <use href="#t-cw" x="1134" y="560" width="52" height="52"/>
+  <text x="1160" y="630" text-anchor="middle" class="lbl">CloudWatch</text>
+  <text x="1160" y="644" text-anchor="middle" class="lbl-s">logs · métricas · dashboard</text>
+  <text x="1160" y="658" text-anchor="middle" class="lbl-s">9 alarmas</text>
+  <line x1="1160" y1="668" x2="1160" y2="740" class="edge" marker-end="url(#arr)"/>
+  <text x="1166" y="712" class="tag">vía alert-mail</text>
+  <use href="#t-sns" x="1134" y="740" width="52" height="52"/>
+  <text x="1160" y="810" text-anchor="middle" class="lbl">SNS alertas</text>
+  <text x="1160" y="824" text-anchor="middle" class="lbl-s">mail al equipo</text>
+  <text x="1160" y="838" text-anchor="middle" class="lbl-s">y avisos a la redacción</text>
+</svg>
+<figcaption>Flechas llenas: datos o llamadas en el camino de una respuesta. Punteadas: validación. Los íconos son esquemáticos con los colores de categoría de AWS (naranja cómputo, verde almacenamiento, violeta base de datos y red, rojo seguridad, rosa integración y monitoreo, verde azulado IA); no son los oficiales.</figcaption>
+</figure>
+
+<h2>Para qué sirve cada pieza</h2>
+<div class="grid">
+  <div>
+    <h3>1 · Chat web y motor</h3>
+    <dl>
+      <dt><span class="sw" style="background:#8C4FFF"></span>CloudFront</dt><dd>Sirve el chat web como sitio estático y enruta <code>/v1/*</code> a la API.</dd>
+      <dt><span class="sw" style="background:#DD344C"></span>WAF</dt><dd>Reglas administradas de AWS y límite de pedidos por IP, delante del sitio y de la API.</dd>
+      <dt><span class="sw" style="background:#8C4FFF"></span>API Gateway</dt><dd>API REST pública: preguntar, consentimiento, sugerencias, feedback, voz.</dd>
+      <dt><span class="sw" style="background:#ED7100"></span>Lambda engine</dt><dd>El motor: guardrails, reescritura, búsqueda, redacción, verificación, caché, persistencia.</dd>
+      <dt><span class="sw" style="background:#01A88D"></span>Guardrail</dt><dd>Entrada: ataques de prompt, temas vedados, anonimiza PII. Salida: mide que la respuesta esté sustentada en las notas.</dd>
+      <dt><span class="sw" style="background:#01A88D"></span>Nova Pro / Lite</dt><dd>Pro redacta la respuesta; Lite reescribe, clasifica, adapta, verifica y perfila. Se paga por token.</dd>
+      <dt><span class="sw" style="background:#01A88D"></span>Transcribe + Polly</dt><dd>Dictado por voz con vocabulario uruguayo y lectura de respuestas.</dd>
+    </dl>
+    <h3>2 · Corpus y conocimiento</h3>
+    <dl>
+      <dt><span class="sw" style="background:#E7157B"></span>EventBridge reglas</dt><dd>Disparan los jobs: feed cada hora, estado de ingestión cada 15 min, reconciliación, purga, perfiles, evaluaciones, sesgo y costos de madrugada. Una regla más perfila por evento.</dd>
+      <dt><span class="sw" style="background:#ED7100"></span>Lambda jobs</dt><dd>Traen notas nuevas, las escriben en S3 y lanzan la ingestión. Borran las de más de 90 días.</dd>
+      <dt><span class="sw" style="background:#7AA116"></span>S3 corpus</dt><dd>Una nota por archivo Markdown con su metadata. Debajo de <code>audio/</code>, la voz cacheada.</dd>
+      <dt><span class="sw" style="background:#01A88D"></span>Knowledge Base</dt><dd>Parte las notas en fragmentos, las embebe con Titan y responde la búsqueda semántica.</dd>
+      <dt><span class="sw" style="background:#7AA116"></span>S3 Vectors</dt><dd>Donde viven los vectores. Sin costo por hora, a diferencia de OpenSearch.</dd>
+    </dl>
+  </div>
+  <div>
+    <h3>3 · Canal WhatsApp</h3>
+    <dl>
+      <dt><span class="sw" style="background:#DD344C"></span>End User Messaging</dt><dd>Puente de AWS con WhatsApp: recibe los mensajes de Meta y los manda. Falta vincular el número.</dd>
+      <dt><span class="sw" style="background:#E7157B"></span>SNS inbound</dt><dd>Entrega cada mensaje de WhatsApp a la Lambda del canal. No hay webhook público.</dd>
+      <dt><span class="sw" style="background:#ED7100"></span>Lambda canal</dt><dd>Verifica el mensaje de WhatsApp, lo normaliza y lo encola.</dd>
+      <dt><span class="sw" style="background:#E7157B"></span>SQS</dt><dd>Cola de entrada; el motor la consume de a un mensaje. Lo que falla va a la DLQ.</dd>
+      <dt><span class="sw" style="background:#E7157B"></span>EventBridge bus</dt><dd>El motor publica la respuesta lista y la Lambda de entrega la manda por el canal.</dd>
+    </dl>
+    <h3>4 · Backoffice</h3>
+    <dl>
+      <dt><span class="sw" style="background:#8C4FFF"></span>CloudFront + WAF</dt><dd>Sitio del backoffice, con su propio WAF.</dd>
+      <dt><span class="sw" style="background:#8C4FFF"></span>API Gateway admin</dt><dd>Rutas de administración; exige JWT del pool de Cognito del backoffice, grupo admin.</dd>
+      <dt><span class="sw" style="background:#ED7100"></span>Lambda admin-api</dt><dd>Config versionada, preguntas, tendencias, lectores, corpus, guardrails, costos, auditoría. Dispara jobs a mano.</dd>
+      <dt><span class="sw" style="background:#DD344C"></span>Cognito</dt><dd>Pool propio <code>pelp-backoffice-dev</code>: usuarios del equipo, grupo admin, cambio y recuperación de contraseña por mail.</dd>
+    </dl>
+    <h3>Compartido</h3>
+    <dl>
+      <dt><span class="sw" style="background:#C925D1"></span>DynamoDB</dt><dd>Tabla única: lectores, consentimientos, conversaciones, caché, índice del corpus, config, corridas, costos, auditoría.</dd>
+      <dt><span class="sw" style="background:#DD344C"></span>Secrets Manager</dt><dd>Token del feed, usuario de servicio de Daily Brief, clave HMAC de identidades.</dd>
+      <dt><span class="sw" style="background:#E7157B"></span>CloudWatch + SNS</dt><dd>Logs, métricas, dashboard y nueve alarmas: errores y 5xx del motor, latencia, fallas de sustento, cola demorada, sync fallido, presupuesto al 80 y 100 %, divergencia de hechos. Avisan por mail.</dd>
+    </dl>
+  </div>
+</div>
+
+<h2>Sistemas externos</h2>
+<dl>
+  <dt>Feed de El País</dt><dd><code>herramientas.elpais.com.uy/feed-articles.php</code> con token. Devuelve solo las notas del día; lo lee el job horario.</dd>
+  <dt>API Daily Brief</dt><dd><code>api.dailybriefsolution.com</code>, solo lectura: histórico con cuerpo para la carga inicial y la reconciliación diaria.</dd>
+  <dt>Cognito de Daily Brief</dt><dd>Pool <code>us-east-1_PbNEhPTSl</code>: solo el usuario de servicio con el que los jobs leen la API de Daily Brief. El backoffice tiene su propio pool.</dd>
+  <dt>Meta / WhatsApp</dt><dd>Llega a través de End User Messaging. Pendiente: Embedded Signup con un número libre y verificación de negocio para escalar.</dd>
+</dl>
+
+<h2>Cómo se arma una respuesta</h2>
+<ol>
+  <li>El lector pregunta en el chat. CloudFront, WAF y API Gateway llevan el pedido a la Lambda del motor.</li>
+  <li>El motor aplica kill switch, puerta de consentimiento, límite por lector y presupuesto diario.</li>
+  <li>Guardrail de entrada: bloquea ataques y temas vedados, anonimiza datos personales.</li>
+  <li>Nova Lite reescribe la pregunta si hay contexto previo y la clasifica (vedada, fuera de tema, panorama, resultado de partido).</li>
+  <li>Si la pregunta ya está en caché para esta versión del corpus, se devuelve sin llamar a nada más.</li>
+  <li>Knowledge Base: busca los fragmentos más parecidos en S3 Vectors, priorizando los últimos 30 días.</li>
+  <li>Nova Pro redacta la respuesta solo con esos fragmentos y dice cuáles usó. Las citas salen de la metadata, no del texto.</li>
+  <li>Guardrail de salida mide sustento y relevancia. Si falla, se regenera una vez en modo estricto.</li>
+  <li>Con consentimiento y perfil suficiente, Nova Lite adapta el encuadre y un verificador confirma que hechos y citas no cambiaron.</li>
+  <li>Se guarda todo en DynamoDB, se registran métricas y costo, y la respuesta vuelve con fuentes, llamada a la acción y sugerencias.</li>
+</ol>
+
+<p class="note">Estado verificado el 28/10/2026: los cinco stacks están desplegados desde el 24/9, la ingestión corre cada hora (hoy ya entraron 104 notas) y el costo variable de la plataforma fue menor a 1 USD en la última semana. Solo existe dev; producción no está desplegada. Fuera de estos stacks quedan restos del prototipo del 4/9 (Knowledge Base <code>CQ4AYO3R0P</code>, el stack <code>PreguntaleElPaisStack</code>): no tienen costo por hora, pero conviene borrarlos. El data source vigente de la Knowledge Base es <code>VY4Y2PYJ3M</code>; el README todavía cita el anterior, y README y runbook todavía dicen que el backoffice usa el Cognito de Daily Brief. Discord quedó fuera de este mapa: sus dos Lambdas, su API y su secreto (nunca configurado) siguen en el stack de canales hasta que se retiren del código.</p>
+</div>
